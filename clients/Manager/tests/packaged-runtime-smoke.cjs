@@ -187,23 +187,26 @@ function waitForChildExit(child, timeoutMs) {
 }
 
 async function clickButton(manager, label) {
+  const labels = Array.isArray(label) ? label : [label]
+  const labelsJson = JSON.stringify(labels)
+  const labelDescription = labels.map((item) => `"${item}"`).join(" or ")
   await waitFor(
     () =>
       manager.evaluate(`(() => {
         const button = [...document.querySelectorAll("button")]
-          .find((element) => element.innerText.trim() === ${JSON.stringify(label)})
+          .find((element) => ${labelsJson}.includes(element.innerText.trim()))
         return Boolean(button && !button.disabled)
       })()`),
-    `the "${label}" control to become enabled`,
+    `the ${labelDescription} control to become enabled`,
   )
   const clicked = await manager.evaluate(`(() => {
     const button = [...document.querySelectorAll("button")]
-      .find((element) => element.innerText.trim() === ${JSON.stringify(label)})
+      .find((element) => ${labelsJson}.includes(element.innerText.trim()))
     if (!button || button.disabled) return false
     button.click()
     return true
   })()`)
-  assert.equal(clicked, true, `Expected the "${label}" control to be enabled.`)
+  assert.equal(clicked, true, `Expected the ${labelDescription} control to be enabled.`)
 }
 
 test("packaged Electron runtime controls, monitoring, logs, and Admin access", {
@@ -219,6 +222,7 @@ test("packaged Electron runtime controls, monitoring, logs, and Admin access", {
     executable,
     [
       `--remote-debugging-port=${debugPort}`,
+      "--lang=en-US",
       ...(process.platform === "linux" ? ["--no-sandbox"] : []),
     ],
     {
@@ -321,7 +325,7 @@ test("packaged Electron runtime controls, monitoring, logs, and Admin access", {
       "window.desktopApi.getState()",
     )
     stage = "stop the packaged server"
-    await clickButton(manager, "Arrêter")
+    await clickButton(manager, ["Arrêter", "Stop"])
     await waitFor(
       async () => {
         const state = await manager.evaluate(
@@ -332,7 +336,7 @@ test("packaged Electron runtime controls, monitoring, logs, and Admin access", {
       "the packaged server to stop",
     )
 
-    await clickButton(manager, "Démarrer")
+    await clickButton(manager, ["Démarrer", "Start"])
     await waitFor(
       async () => {
         const state = await manager.evaluate("window.desktopApi.getState()")
@@ -343,7 +347,7 @@ test("packaged Electron runtime controls, monitoring, logs, and Admin access", {
     )
 
     stage = "restart the packaged server"
-    await clickButton(manager, "Redémarrer")
+    await clickButton(manager, ["Redémarrer", "Restart"])
     const restartedState = await waitFor(
       async () => {
         const state = await manager.evaluate("window.desktopApi.getState()")
