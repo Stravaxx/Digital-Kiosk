@@ -227,7 +227,8 @@ jobs:
 
   flutter-ios:
     if: github.event_name != 'schedule'
-    runs-on: macos-latest
+    # The iOS device artifact targets ARM64 regardless of the macOS host.
+    runs-on: macos-15-intel
 
     defaults:
       run:
@@ -409,7 +410,8 @@ jobs:
 
   desktop-macos:
     if: github.event_name != 'schedule'
-    runs-on: macos-latest
+    # CI validates Intel here; release.yml builds the ARM64 desktop artifacts.
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout
