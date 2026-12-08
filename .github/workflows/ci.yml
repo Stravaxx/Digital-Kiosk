@@ -185,6 +185,77 @@ jobs:
           path: clients/flutter-manager/build/linux/x64/release/bundle/
           if-no-files-found: error
 
+  flutter-android:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: clients/flutter-manager
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Build Flutter Android APK
+        run: flutter build apk --release
+
+      - name: Upload Flutter Android APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: flutter-manager-android-ci
+          path: clients/flutter-manager/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  flutter-ios:
+    if: github.event_name != 'schedule'
+    runs-on: macos-latest
+
+    defaults:
+      run:
+        working-directory: clients/flutter-manager
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+
+      - name: Disable Swift Package Manager
+        run: flutter config --no-enable-swift-package-manager
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Build unsigned Flutter iOS IPA
+        run: node ../../scripts/build-unsigned-ipa.cjs
+
+      - name: Upload Flutter iOS IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: flutter-manager-ios-unsigned-ipa-ci
+          path: clients/flutter-manager/build/ios/ipa/digital_kiosk_manager-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+
   desktop-windows:
     if: github.event_name != 'schedule'
     runs-on: windows-latest
@@ -360,8 +431,13 @@ jobs:
       - name: Package Admin and Player
         shell: bash
         run: |
-          ulimit -n 4096
-          ulimit -n
+          hard_limit="$(ulimit -Hn)"
+          file_limit=65536
+          if [[ "$hard_limit" != "unlimited" && "$hard_limit" -lt "$file_limit" ]]; then
+            file_limit="$hard_limit"
+          fi
+          ulimit -Sn "$file_limit"
+          echo "Packaging file descriptor limit: $(ulimit -Sn) (hard limit: $hard_limit)"
           npm run package:admin:mac
           npm run package:player:mac
 
