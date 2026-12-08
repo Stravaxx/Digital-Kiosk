@@ -83,9 +83,9 @@ Les tests automatisés du gestionnaire Electron ont réussi. Le test réel doit
   compatibles et tester uniquement avec une sauvegarde.
 
 L’installation intégrée n’est pas activée pour toutes les plateformes et tous
-les formats. En particulier, les paquets macOS non signés/notarisés, Windows
-portable et Linux `.deb` restent manuels ; un refus pour plateforme non prise
-en charge est attendu. Si vous avez déjà un paquet compatible construit,
+les formats. En particulier, les paquets macOS signés ad hoc et non notarisés,
+Windows portable et Linux `.deb` restent manuels ; un refus pour plateforme
+non prise en charge est attendu. Si vous avez déjà un paquet compatible construit,
 le smoke test est disponible ainsi :
 
 ```sh

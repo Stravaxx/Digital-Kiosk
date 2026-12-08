@@ -77,10 +77,12 @@ npm run package:player:mac
 npm run package:player:linux
 ```
 
-Les packages sont placés sous `release/admin/` et `release/player/`. Les
-distributions publiques Apple demandent signature/notarisation ou profil
-approprié; un artefact CI produit n'a pas nécessairement été lancé sur un
-appareil physique.
+Les paquets sont placés sous `release/admin/` et `release/player/`. Les paquets
+macOS du projet utilisent une signature ad hoc sans compte ni certificat
+Apple. Ils ne sont pas notarisés et ne satisfont pas les exigences d'une
+distribution officielle Apple; Gatekeeper peut demander une autorisation
+explicite au premier lancement. Un artefact CI produit n'a pas nécessairement
+été lancé sur un appareil physique.
 
 ### Player Debian sans environnement de bureau
 

@@ -171,7 +171,9 @@ function connectToTarget(target) {
 }
 
 function waitForChildExit(child, timeoutMs) {
-  if (child.exitCode !== null) return Promise.resolve(true)
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve(true)
+  }
   return new Promise((resolve) => {
     const finish = (exited) => {
       clearTimeout(timer)
@@ -402,50 +404,29 @@ test("packaged Electron runtime controls, monitoring, logs, and Admin access", {
       cause: error,
     })
   } finally {
-    try {
-      if (manager) {
-        await manager.evaluate("window.desktopApi.stopServer()")
-        await manager.evaluate("window.desktopApi.quitApp(); true")
-      }
-      if (child.exitCode === null && child.pid) {
-        if (!(await waitForChildExit(child, 10_000))) {
-          if (process.platform === "win32") {
-            child.kill("SIGTERM")
-          } else {
-            process.kill(-child.pid, "SIGTERM")
-          }
-          if (!(await waitForChildExit(child, 5_000))) {
-            throw new Error("The packaged Electron process did not exit after SIGTERM.")
-          }
+    manager?.close()
+    admin?.close()
+    if (child.exitCode === null && child.signalCode === null && child.pid) {
+      try {
+        if (process.platform === "win32") {
+          child.kill("SIGTERM")
+        } else {
+          process.kill(-child.pid, "SIGTERM")
         }
+      } catch (error) {
+        if (error.code !== "ESRCH") cleanupError = error
       }
-    } catch (error) {
-      cleanupError = error
-    } finally {
-      manager?.close()
-      admin?.close()
-      if (child.exitCode === null && child.pid) {
-        try {
-          if (process.platform === "win32") {
-            child.kill("SIGTERM")
-          } else {
-            process.kill(-child.pid, "SIGTERM")
-          }
-        } catch (error) {
-          if (error.code !== "ESRCH") cleanupError ||= error
-        }
-        if (
-          child.exitCode === null &&
-          !(await waitForChildExit(child, 5_000)) &&
-          !cleanupError
-        ) {
-          cleanupError = new Error(
-            "The packaged Electron process could not be cleaned up.",
-          )
-        }
+      if (
+        child.exitCode === null &&
+        !(await waitForChildExit(child, 5_000)) &&
+        !cleanupError
+      ) {
+        cleanupError = new Error(
+          "The packaged Electron process could not be cleaned up.",
+        )
       }
-      fs.rmSync(profileDir, { recursive: true, force: true })
     }
+    fs.rmSync(profileDir, { recursive: true, force: true })
     if (cleanupError) {
       throw cleanupError
     }

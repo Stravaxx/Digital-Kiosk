@@ -49,9 +49,11 @@ revoked and replaced.
 - Finding 3 is fixed locally: `@electron/asar` is overridden to `4.3.4`, and
   the lockfile no longer includes the vulnerable `glob@7.2.3`. The root npm
   audit and regenerated Electron bundle report no vulnerabilities. Typecheck,
-  project tests, and Electron/Player tests pass. The macOS package build
-  compiled successfully but was stopped during platform signing, so no final
-  package validation is claimed.
+  project tests, and Electron/Player tests pass. Admin and Player macOS
+  arm64 DMG/ZIP packages now build with ad-hoc signatures and no Apple
+  account. Signature verification passed for both apps, and the packaged
+  Admin smoke test passes. These artifacts are not notarized and are not
+  suitable for official Apple distribution.
 - Finding 1 is remediated locally: the active token was revoked, local
   token removed, a fresh identity generated, offline snapshot preserved, and
   all 185 affected checkpoint refs rewritten. The old commit and state blob

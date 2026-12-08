@@ -69,9 +69,11 @@ npm run package:player:mac
 npm run package:player:linux
 ```
 
-Packages are written under `release/admin/` and `release/player/`. Public
-Apple distributions require the appropriate signing/notarization or profile
-configuration. A CI-produced artifact has not necessarily been run on a
+Packages are written under `release/admin/` and `release/player/`. Project
+macOS packages use ad-hoc signing and do not require an Apple account or
+certificate, but they are not notarized and do not meet official Apple
+distribution requirements. Gatekeeper may require explicit user approval on
+first launch. A CI-produced artifact has not necessarily been run on a
 physical device.
 
 ### Debian Player without a desktop environment

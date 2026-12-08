@@ -260,13 +260,15 @@ restent soumises aux exigences de signature de chaque plateforme.
 
 | Application | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| **Administration Electron** | `npm run package:admin:win` | `CSC_IDENTITY_AUTO_DISCOVERY=false npm run package:admin:mac` | `npm run package:admin:linux` |
-| **Player Electron** | `npm run package:player:win` | `CSC_IDENTITY_AUTO_DISCOVERY=false npm run package:player:mac` | `npm run package:player:linux` |
+| **Administration Electron** | `npm run package:admin:win` | `npm run package:admin:mac` | `npm run package:admin:linux` |
+| **Player Electron** | `npm run package:player:win` | `npm run package:player:mac` | `npm run package:player:linux` |
 
 Les paquets sont générés sous `release/admin/` ou `release/player/`. Le
-packaging natif doit être validé sur le système cible. Un paquet macOS non
-signé peut déclencher Gatekeeper au premier lancement; l’utilisateur doit alors
-autoriser explicitement l’ouverture.
+packaging natif doit être validé sur le système cible. Les paquets macOS sont
+signés ad hoc (`-`), sans compte ni certificat Apple, mais ne sont pas
+notarisés : Gatekeeper peut demander une autorisation explicite dans les
+réglages de sécurité de macOS. Cette signature ne convient pas à une
+distribution officielle Apple.
 
 ### CI et release
 

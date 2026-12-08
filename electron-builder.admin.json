@@ -56,6 +56,8 @@
     "artifactName": "DK-Server-${version}-${arch}-mac.${ext}",
     "icon": "public/branding/kiosk-icon.icns",
     "category": "public.app-category.business",
+    "identity": "-",
+    "hardenedRuntime": false,
     "target": [
       "dmg",
       "zip"

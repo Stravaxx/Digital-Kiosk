@@ -37,6 +37,8 @@
   "mac": {
     "icon": "public/branding/kiosk-icon.icns",
     "category": "public.app-category.video",
+    "identity": "-",
+    "hardenedRuntime": false,
     "extendInfo": {
       "NSLocalNetworkUsageDescription": "Digital Kiosk Player discovers its approved server on the local network.",
       "NSBonjourServices": [
