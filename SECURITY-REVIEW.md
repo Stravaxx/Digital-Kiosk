@@ -23,18 +23,18 @@ revoked and replaced.
 
 | # | Severity | File | Lines | Vulnerability | Confidence |
 |---|----------|------|-------|---------------|------------|
-| 1 | 🟠 HIGH | `clients/player/.player-data/state.json` | 6 in commit `60e6634` | A Player private identity key was committed to Git history. It matches the current local Player identity. The key alone does not satisfy the API's separate device-token authentication, but it compromises proof-of-identity and must be revoked and replaced. | 10/10 |
+| 1 | 🟠 HIGH | `clients/player/.player-data/state.json` | 6 in commit `60e6634` | A Player private identity key was committed to Git history and matched the previous local identity. Its token is revoked, the local identity has been replaced, and a new pairing is required before server synchronization. | 10/10 |
 | 2 | 🟡 MEDIUM | `.gitignore`; `clients/player/server/player-backend.mjs` | 90; 53 | When launched from the repository root, the Player writes runtime identity, token, and cached state under root `.player-data/`. The ignore rule now covers this state; the tracked root state file was empty of credentials and has been removed from the index. | 10/10 |
 | 3 | 🟡 MEDIUM | `package.json`; `package-lock.json` | 63; 685-693 | `npm audit` previously reported a moderate `glob` advisory in the Electron packaging dependency chain (`@electron/asar` → `glob@7.2.3`). The toolchain now uses patched `@electron/asar@4.3.4`; audits are clean. | 9/10 |
 
 ### Remediation
 
 1. Completed locally: the exposed Player token was revoked and the local
-   identity/token were cleared while preserving the offline snapshot. The 185
+   identity/token were replaced while preserving the offline snapshot. The 185
    affected local checkpoint refs were rewritten and unreachable Git objects
    pruned. The exposed commit was not present in any advertised GitHub ref, so
-   no remote history rewrite or force-push was needed. A new Player identity
-   will be generated at startup and must be paired again.
+   no remote history rewrite or force-push was needed. The fresh Player
+   identity must be paired before server synchronization.
 2. Completed: ignore root `.player-data/` and remove the currently tracked
    empty runtime state file from version control.
 3. Completed: override the affected packaging dependency, update the lockfile,
@@ -53,10 +53,10 @@ revoked and replaced.
   compiled successfully but was stopped during platform signing, so no final
   package validation is claimed.
 - Finding 1 is remediated locally: the active token was revoked, local
-  identity/token removed, offline snapshot preserved, and all 185 affected
-  checkpoint refs rewritten. The old commit and state blob are no longer in
-  the local object database. No advertised GitHub ref contained the commit.
-  The Player needs a new pairing on its next startup.
+  token removed, a fresh identity generated, offline snapshot preserved, and
+  all 185 affected checkpoint refs rewritten. The old commit and state blob
+  are no longer in the local object database. No advertised GitHub ref
+  contained the commit. The Player needs a new pairing before it can sync.
 
 ## Scan Notes
 
