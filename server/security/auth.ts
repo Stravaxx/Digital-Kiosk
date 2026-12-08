@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
+import { Transform } from "node:stream"
 import { LessThan } from "typeorm"
 import {
   ApiCredential,
@@ -13,6 +14,7 @@ import {
 import { AppError } from "./errors.js"
 import { hashOpaque, safeEqual } from "./crypto.js"
 import { isTrustedOrigin } from "../config.js"
+import { requireMobileProof } from "./mobile-proof.js"
 import {
   DEFAULT_INSTANCE_ID,
   instanceResourceId,
@@ -272,6 +274,11 @@ async function mobileCredentialContext(
     ownerId: credential.ownerId,
     scopes,
     instanceId: credential.instanceId,
+    mobileSigningPublicKey:
+      connection.data.authMode === "signature" &&
+      typeof connection.data.publicKey === "string"
+        ? connection.data.publicKey
+        : undefined,
   }
 }
 
@@ -300,6 +307,24 @@ export async function installAuthentication(app: FastifyInstance) {
   app.decorateRequest("deviceAuth", null)
   app.decorateRequest("apiKeyAuth", null)
   app.decorateRequest("desktopMonitorAuth", null)
+
+  app.addHook("preParsing", async (request, _reply, payload) => {
+    if (!request.headers["x-dk-mobile-signature"]) return payload
+
+    const chunks: Buffer[] = []
+    const capture = new Transform({
+      transform(chunk, _encoding, callback) {
+        const bytes = Buffer.from(chunk)
+        chunks.push(bytes)
+        callback(null, bytes)
+      },
+      flush(callback) {
+        request.mobileRawBody = Buffer.concat(chunks)
+        callback()
+      },
+    })
+    return payload.pipe(capture)
+  })
 
   app.addHook("onRequest", async (request) => {
     if (
@@ -474,6 +499,101 @@ export async function installAuthentication(app: FastifyInstance) {
   })
 
   app.addHook("preHandler", async (request) => {
+    const signature = request.headers["x-dk-mobile-signature"]
+    if (signature !== undefined) {
+      const signatureId = request.headers["x-dk-mobile-id"]
+      const timestamp = request.headers["x-dk-mobile-timestamp"]
+      const nonce = request.headers["x-dk-mobile-nonce"]
+      if (
+        typeof signature !== "string" ||
+        typeof signatureId !== "string" ||
+        typeof timestamp !== "string" ||
+        typeof nonce !== "string" ||
+        request.headers.authorization
+      ) {
+        throw new AppError(401, "MOBILE_PROOF_INVALID", "Preuve mobile invalide.")
+      }
+
+      const path = request.url.split("?")[0]
+      const rawBody =
+        request.mobileRawBody ??
+        (request.body == null
+          ? Buffer.alloc(0)
+          : undefined)
+      let publicKey: string | undefined
+      let credential: ApiCredentialEntity | null = null
+      let expectedProofId = signatureId
+
+      if (path === "/api/mobile/connect/init") {
+        const body = request.body as { deviceId?: unknown; publicKey?: unknown }
+        expectedProofId =
+          typeof body?.deviceId === "string" ? `init:${body.deviceId}` : ""
+        publicKey =
+          typeof body?.publicKey === "string" ? body.publicKey : undefined
+      } else if (
+        path === "/api/mobile/connect/status" ||
+        path === "/api/mobile/connect/exchange"
+      ) {
+        const requestId =
+          request.method === "GET"
+            ? (request.query as { requestId?: unknown }).requestId
+            : (request.body as { requestId?: unknown })?.requestId
+        expectedProofId = typeof requestId === "string" ? requestId : ""
+        const record = expectedProofId
+          ? await app.db.getRepository(ResourceRecord).findOneBy({
+              id: expectedProofId,
+              kind: "mobile-connect",
+            })
+          : null
+        if (record?.data.authMode === "signature") {
+          publicKey =
+            typeof record.data.publicKey === "string"
+              ? record.data.publicKey
+              : undefined
+          request.mobileProofId = record.id
+        }
+      } else {
+        credential = await app.db
+          .getRepository(ApiCredential)
+          .findOneBy({ id: signatureId, ownerType: "mobile-manager" })
+        if (
+          credential &&
+          !credential.revokedAt &&
+          (!credential.expiresAt || credential.expiresAt.getTime() > Date.now())
+        ) {
+          const context = await mobileCredentialContext(app, credential)
+          publicKey = context?.mobileSigningPublicKey
+          if (context) {
+            request.apiKeyAuth = { ...context, authMethod: "signature" }
+          }
+        }
+      }
+
+      if (
+        signatureId !== expectedProofId ||
+        !publicKey ||
+        !rawBody
+      ) {
+        throw new AppError(401, "MOBILE_PROOF_INVALID", "Preuve mobile invalide.")
+      }
+
+      requireMobileProof({
+        publicKey,
+        subject: signatureId,
+        method: request.method,
+        url: request.url,
+        timestamp,
+        nonce,
+        signature,
+        body: rawBody,
+      })
+
+      if (credential) {
+        credential.lastUsedAt = new Date()
+        await app.db.getRepository(ApiCredential).save(credential)
+      }
+    }
+
     if (!request.url.startsWith("/api") || !isMutation(request.method)) return
 
     const origin = request.headers.origin

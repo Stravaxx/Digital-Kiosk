@@ -49,14 +49,14 @@ void main() {
     expect(find.text('Ajouter votre serveur'), findsOneWidget);
     expect(
       find.text(
-        'HTTPS et le port 4173 sont utilisés par défaut. Une connexion HTTPS valide est obligatoire sur toutes les plateformes pour protéger les identifiants.',
+        'HTTPS et le port 4173 sont utilisés par défaut. HTTP est accepté uniquement sur un réseau privé avec une authentification signée; les données échangées ne sont toutefois pas chiffrées.',
       ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('requires HTTPS on Android without an HTTP consent dialog',
+  testWidgets('rejects public HTTP on Android without an HTTP consent dialog',
       (tester) async {
     await _withTargetPlatform(TargetPlatform.android, () async {
       var requestCount = 0;
@@ -74,14 +74,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextField),
-        'http://kiosk.local',
+        'http://public.example.com',
       );
       await tester.tap(find.text('Continuer'));
       await tester.pumpAndSettle();
 
       expect(
         find.text(
-          'HTTPS est obligatoire pour protéger les identifiants en transit.',
+          'HTTP n’est autorisé que pour les hôtes du réseau privé.',
         ),
         findsOneWidget,
       );
@@ -91,7 +91,7 @@ void main() {
     });
   });
 
-  testWidgets('blocks HTTP on desktop without sending a request',
+  testWidgets('blocks public HTTP on desktop without sending a request',
       (tester) async {
     await _withTargetPlatform(TargetPlatform.linux, () async {
       var requestCount = 0;
@@ -109,14 +109,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextField),
-        'http://kiosk.local',
+        'http://public.example.com',
       );
       await tester.tap(find.text('Continuer'));
       await tester.pumpAndSettle();
 
       expect(
-        find.text(
-            'HTTPS est obligatoire pour protéger les identifiants en transit.'),
+        find.text('HTTP n’est autorisé que pour les hôtes du réseau privé.'),
         findsOneWidget,
       );
       expect(requestCount, 0);

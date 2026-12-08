@@ -425,14 +425,25 @@ test("packaged Electron runtime controls, monitoring, logs, and Admin access", {
       } catch (error) {
         if (error.code !== "ESRCH") cleanupError = error
       }
-      if (
-        child.exitCode === null &&
-        !(await waitForChildExit(child, 5_000)) &&
-        !cleanupError
-      ) {
-        cleanupError = new Error(
-          "The packaged Electron process could not be cleaned up.",
-        )
+      if (child.exitCode === null && !(await waitForChildExit(child, 5_000))) {
+        try {
+          if (process.platform === "win32") {
+            child.kill("SIGKILL")
+          } else {
+            process.kill(-child.pid, "SIGKILL")
+          }
+        } catch (error) {
+          if (error.code !== "ESRCH") cleanupError = error
+        }
+        if (
+          child.exitCode === null &&
+          !(await waitForChildExit(child, 5_000)) &&
+          !cleanupError
+        ) {
+          cleanupError = new Error(
+            "The packaged Electron process could not be cleaned up.",
+          )
+        }
       }
     }
     fs.rmSync(profileDir, { recursive: true, force: true })

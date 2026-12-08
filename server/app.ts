@@ -87,7 +87,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
       )
       reply.header(
         "Access-Control-Allow-Headers",
-        "Content-Type, Authorization, X-CSRF-Token, X-Request-ID, X-Mobile-Poll-Token, X-DK-Player-Version, X-DK-Player-Protocol, X-DK-Bootstrap-Secret",
+        "Content-Type, Authorization, X-CSRF-Token, X-Request-ID, X-Mobile-Poll-Token, X-DK-Mobile-Id, X-DK-Mobile-Timestamp, X-DK-Mobile-Nonce, X-DK-Mobile-Signature, X-DK-Player-Version, X-DK-Player-Protocol, X-DK-Bootstrap-Secret",
       )
       return reply.code(204).send()
     }

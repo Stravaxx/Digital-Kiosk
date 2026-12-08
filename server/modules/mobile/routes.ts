@@ -22,6 +22,7 @@ const mobileInitSchema = z.object({
   deviceId: z.string().trim().min(16).max(180),
   deviceName: z.string().trim().min(1).max(180),
   platform: z.string().trim().min(1).max(80),
+  publicKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
   deviceType: z.enum(["phone", "tablet", "pc", "other"]).optional(),
   clientVersion: z.string().trim().min(1).max(80).optional(),
   osVersion: z.string().trim().min(1).max(180).optional(),
@@ -34,8 +35,8 @@ const mobileApprovalSchema = z.object({
 
 const mobileExchangeSchema = z.object({
   requestId: z.string().uuid(),
-  pollToken: z.string().min(32),
-  exchangeToken: z.string().min(32),
+  pollToken: z.string().min(32).optional(),
+  exchangeToken: z.string().min(32).optional(),
 })
 
 const mobileCredentialLifetimeMs = 30 * 24 * 60 * 60 * 1000
@@ -76,7 +77,7 @@ export async function registerMobileRoutes(app: FastifyInstance) {
 
   app.get("/api/mobile/connect/auth", async () => ({
     version: 2,
-    authorization: "Bearer",
+    authorization: ["Bearer", "Ed25519-Signature"],
     flow: "poll-and-exchange",
     tokenReturnedOnce: true,
   }))
@@ -86,7 +87,8 @@ export async function registerMobileRoutes(app: FastifyInstance) {
     { config: { rateLimit: { max: 10, timeWindow: "15 minutes" } } },
     async (request, reply) => {
       const input = mobileInitSchema.parse(request.body)
-      const pollToken = randomToken()
+      const signedConnection = Boolean(input.publicKey)
+      const pollToken = signedConnection ? null : randomToken()
       const now = new Date()
       const record = await records.save({
         id: randomUUID(),
@@ -100,7 +102,10 @@ export async function registerMobileRoutes(app: FastifyInstance) {
               ? request.headers["user-agent"].slice(0, 300)
               : null,
           requestedScopes: [...mobileManagerScopes],
-          pollTokenHash: hashOpaque(pollToken, app.config.tokenPepper),
+          authMode: signedConnection ? "signature" : "bearer",
+          pollTokenHash: pollToken
+            ? hashOpaque(pollToken, app.config.tokenPepper)
+            : null,
           state: "pending",
           expiresAt: new Date(now.getTime() + 10 * 60_000).toISOString(),
         },
@@ -110,7 +115,7 @@ export async function registerMobileRoutes(app: FastifyInstance) {
       })
       return reply.code(201).send({
         requestId: record.id,
-        pollToken,
+        ...(pollToken ? { pollToken } : {}),
         expiresAt: record.data.expiresAt,
       })
     },
@@ -120,25 +125,23 @@ export async function registerMobileRoutes(app: FastifyInstance) {
     const query = z
       .object({ requestId: z.string().uuid() })
       .parse(request.query)
-    const pollToken = request.headers["x-mobile-poll-token"]
-    if (typeof pollToken !== "string" || pollToken.length < 32) {
-      throw new AppError(
-        400,
-        "MOBILE_POLL_TOKEN_REQUIRED",
-        "Jeton de vérification requis.",
-      )
-    }
     const record = await records.findOneBy({
       id: query.requestId,
       kind: "mobile-connect",
     })
-    if (
-      !record ||
-      !safeEqual(
+    const signedConnection = record?.data.authMode === "signature"
+    const pollToken = request.headers["x-mobile-poll-token"]
+    const validProof = signedConnection && request.mobileProofId === record?.id
+    const validPollToken =
+      !signedConnection &&
+      typeof pollToken === "string" &&
+      pollToken.length >= 32 &&
+      record !== null &&
+      safeEqual(
         String(record.data.pollTokenHash),
         hashOpaque(pollToken, app.config.tokenPepper),
       )
-    ) {
+    if (!record || (!validProof && !validPollToken)) {
       throw new AppError(
         404,
         "MOBILE_REQUEST_NOT_FOUND",
@@ -160,12 +163,14 @@ export async function registerMobileRoutes(app: FastifyInstance) {
       requestId: record.id,
       state,
       ...(state === "approved"
-        ? {
+        ? !signedConnection
+          ? {
             exchangeToken: hashOpaque(
-              `${record.id}.${pollToken}.exchange`,
+              `${record.id}.${pollToken as string}.exchange`,
               app.config.tokenPepper,
             ),
-          }
+            }
+          : {}
         : {}),
     }
   })
@@ -282,15 +287,26 @@ export async function registerMobileRoutes(app: FastifyInstance) {
             "La demande mobile approuvée n’est associée à aucune instance.",
           )
         }
-        const pollValid = safeEqual(
-          String(record.data.pollTokenHash),
-          hashOpaque(input.pollToken, app.config.tokenPepper),
-        )
-        const expectedExchange = hashOpaque(
-          `${record.id}.${input.pollToken}.exchange`,
-          app.config.tokenPepper,
-        )
-        if (!pollValid || !safeEqual(expectedExchange, input.exchangeToken)) {
+        const signedConnection = record.data.authMode === "signature"
+        const pollValid = signedConnection
+          ? request.mobileProofId === record.id
+          : typeof input.pollToken === "string" &&
+            safeEqual(
+              String(record.data.pollTokenHash),
+              hashOpaque(input.pollToken, app.config.tokenPepper),
+            )
+        const exchangeValid =
+          signedConnection ||
+          (typeof input.pollToken === "string" &&
+            typeof input.exchangeToken === "string" &&
+            safeEqual(
+              hashOpaque(
+                `${record.id}.${input.pollToken}.exchange`,
+                app.config.tokenPepper,
+              ),
+              input.exchangeToken,
+            ))
+        if (!pollValid || !exchangeValid) {
           throw new AppError(
             401,
             "MOBILE_EXCHANGE_INVALID",
@@ -381,6 +397,7 @@ export async function registerMobileRoutes(app: FastifyInstance) {
               : null,
           instanceId,
           instanceName: instance?.name ?? null,
+          authMode: signedConnection ? ("signature" as const) : ("bearer" as const),
         }
       })
       if (result.expired) {
@@ -391,8 +408,9 @@ export async function registerMobileRoutes(app: FastifyInstance) {
         )
       }
       return reply.code(201).send({
-        accessToken: result.rawToken,
-        tokenType: "Bearer",
+        ...(result.authMode === "signature"
+          ? { credentialId: result.credential.id, tokenType: "Signature" }
+          : { accessToken: result.rawToken, tokenType: "Bearer" }),
         scopes: result.credential.scopes,
         expiresAt: result.credential.expiresAt,
         accountName: result.accountName,
@@ -482,11 +500,22 @@ export async function registerMobileRoutes(app: FastifyInstance) {
           await manager.getRepository(ResourceRecord).remove(duplicates)
         }
         return {
+          credentialId: replacement.id,
           accessToken: replacementToken,
           expiresAt: replacement.expiresAt,
         }
       })
-      return { ...result, tokenType: "Bearer" }
+      return auth.authMethod === "signature"
+        ? {
+            credentialId: result.credentialId,
+            expiresAt: result.expiresAt,
+            tokenType: "Signature",
+          }
+        : {
+            accessToken: result.accessToken,
+            expiresAt: result.expiresAt,
+            tokenType: "Bearer",
+          }
     },
   )
 

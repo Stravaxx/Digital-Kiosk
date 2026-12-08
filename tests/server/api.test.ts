@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import {
+  createHash,
   generateKeyPairSync,
   randomBytes,
   randomUUID,
@@ -49,6 +50,27 @@ function canonicalJson(value: unknown): string {
       .join(",")}}`
   }
   return JSON.stringify(value)
+}
+
+function mobileSignatureHeaders(
+  privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"],
+  proofId: string,
+  method: string,
+  url: string,
+  body: Buffer,
+) {
+  const timestamp = String(Date.now())
+  const nonce = randomBytes(24).toString("base64url")
+  const bodyHash = createHash("sha256").update(body).digest("hex")
+  const message = `${method.toUpperCase()}\n${url}\n${timestamp}\n${nonce}\n${bodyHash}`
+  return {
+    "x-dk-mobile-id": proofId,
+    "x-dk-mobile-timestamp": timestamp,
+    "x-dk-mobile-nonce": nonce,
+    "x-dk-mobile-signature": sign(null, Buffer.from(message), privateKey).toString(
+      "base64url",
+    ),
+  }
 }
 
 function multipartFilePayload(filename: string, mime: string, content: Buffer) {
@@ -6695,6 +6717,149 @@ describe("Digital Kiosk API v2", () => {
     }
     expect(statusCodes.at(-1)).toBe(429)
     expect(errorCodes.at(-1)).toBe("RATE_LIMITED")
+  })
+
+  it("authenticates private HTTP mobile pairing and API calls with Ed25519 proofs", async () => {
+    const username = "signed-mobile-admin"
+    const password = "SignedMobilePass2026!"
+    await app.inject({
+      method: "POST",
+      url: "/api/auth/bootstrap",
+      payload: { username, password, displayName: "Admin mobile signé" },
+    })
+    const login = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username, password },
+    })
+    const publicKey = generateKeyPairSync("ed25519")
+    const publicKeyBytes = publicKey.publicKey
+      .export({ format: "der", type: "spki" })
+      .subarray(-32)
+    const publicKeyBase64 = publicKeyBytes.toString("base64url")
+    const deviceId = "signed-mobile-device-0001"
+    const initUrl = "/api/mobile/connect/init"
+    const initBody = Buffer.from(
+      JSON.stringify({
+        deviceId,
+        deviceName: "Companion signé",
+        platform: "test",
+        publicKey: publicKeyBase64,
+      }),
+    )
+    const initialized = await app.inject({
+      method: "POST",
+      url: initUrl,
+      headers: {
+        "content-type": "application/json",
+        ...mobileSignatureHeaders(
+          publicKey.privateKey,
+          `init:${deviceId}`,
+          "POST",
+          initUrl,
+          initBody,
+        ),
+      },
+      payload: initBody,
+    })
+    expect(initialized.statusCode).toBe(201)
+    expect(initialized.json().pollToken).toBeUndefined()
+    const requestId = initialized.json().requestId as string
+    const adminCookie = cookieFrom(login)
+    const approved = await app.inject({
+      method: "POST",
+      url: "/mobile/connect/authorize",
+      headers: {
+        cookie: adminCookie,
+        host: "127.0.0.1:8461",
+        origin: "http://127.0.0.1:8461",
+      },
+      payload: { requestId, approved: true },
+    })
+    expect(approved.statusCode).toBe(200)
+
+    const statusUrl = `/api/mobile/connect/status?requestId=${requestId}`
+    const status = await app.inject({
+      method: "GET",
+      url: statusUrl,
+      headers: mobileSignatureHeaders(
+        publicKey.privateKey,
+        requestId,
+        "GET",
+        statusUrl,
+        Buffer.alloc(0),
+      ),
+    })
+    expect(status.statusCode, status.body).toBe(200)
+    expect(status.json().exchangeToken).toBeUndefined()
+
+    const exchangeUrl = "/api/mobile/connect/exchange"
+    const exchangeBody = Buffer.from(JSON.stringify({ requestId }))
+    const exchange = await app.inject({
+      method: "POST",
+      url: exchangeUrl,
+      headers: {
+        "content-type": "application/json",
+        ...mobileSignatureHeaders(
+          publicKey.privateKey,
+          requestId,
+          "POST",
+          exchangeUrl,
+          exchangeBody,
+        ),
+      },
+      payload: exchangeBody,
+    })
+    expect(exchange.statusCode).toBe(201)
+    expect(exchange.json().accessToken).toBeUndefined()
+    let credentialId = exchange.json().credentialId as string
+
+    const screensUrl = "/api/screens"
+    const loadScreens = () =>
+      app.inject({
+        method: "GET",
+        url: screensUrl,
+        headers: mobileSignatureHeaders(
+          publicKey.privateKey,
+          credentialId,
+          "GET",
+          screensUrl,
+          Buffer.alloc(0),
+        ),
+      })
+    expect((await loadScreens()).statusCode).toBe(200)
+
+    const rotateUrl = "/api/mobile/connect/rotate"
+    const rotate = await app.inject({
+      method: "POST",
+      url: rotateUrl,
+      headers: mobileSignatureHeaders(
+        publicKey.privateKey,
+        credentialId,
+        "POST",
+        rotateUrl,
+        Buffer.alloc(0),
+      ),
+    })
+    expect(rotate.statusCode).toBe(200)
+    expect(rotate.json().accessToken).toBeUndefined()
+    credentialId = rotate.json().credentialId as string
+    expect((await loadScreens()).statusCode).toBe(200)
+
+    const revokeUrl = "/api/mobile/connect/revoke"
+    const revoke = await app.inject({
+      method: "POST",
+      url: revokeUrl,
+      headers: mobileSignatureHeaders(
+        publicKey.privateKey,
+        credentialId,
+        "POST",
+        revokeUrl,
+        Buffer.alloc(0),
+      ),
+    })
+    expect(revoke.statusCode).toBe(200)
+    expect((await loadScreens()).statusCode).toBe(401)
   })
 
   it("supports a header-only mobile poll, scoped WebView session and credential revocation", async () => {

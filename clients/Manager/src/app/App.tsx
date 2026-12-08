@@ -330,7 +330,10 @@ function AppContent() {
     }
 
     let active = true
+    let refreshingState = false
     const refreshState = async () => {
+      if (refreshingState) return
+      refreshingState = true
       try {
         const snapshot = await desktopApi.getState()
         if (!active) return
@@ -338,11 +341,16 @@ function AppContent() {
         setServerStatus(normalizeStatus(snapshot?.status))
       } catch {
         if (active) setServerStatus("crashed")
+      } finally {
+        refreshingState = false
       }
     }
 
     void refreshState()
     void refreshLogs()
+    const stateRefreshTimer = setInterval(() => {
+      void refreshState()
+    }, 1_000)
     const dispose = desktopApi.onStateChanged((payload) => {
       if (!active) return
       setMonitorState(payload)
@@ -352,6 +360,7 @@ function AppContent() {
 
     return () => {
       active = false
+      clearInterval(stateRefreshTimer)
       dispose?.()
     }
   }, [refreshLogs])

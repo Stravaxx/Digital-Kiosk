@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:digital_kiosk_manager/src/mobile_session.dart';
 import 'package:digital_kiosk_manager/src/mobile_localization.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,41 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/memory_credential_vault.dart';
+
+Future<void> _expectValidMobileProof(
+  http.Request request, {
+  required String proofId,
+  required List<int> publicKey,
+}) async {
+  final headers = request.headers;
+  expect(headers['X-DK-Mobile-Id'], proofId);
+  final timestamp = headers['X-DK-Mobile-Timestamp']!;
+  final nonce = headers['X-DK-Mobile-Nonce']!;
+  final signatureBytes = base64Url.decode(
+    base64Url.normalize(headers['X-DK-Mobile-Signature']!),
+  );
+  final bodyHash = await Sha256().hash(request.bodyBytes);
+  final bodyHashHex = bodyHash.bytes
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+  final target =
+      request.url.path + (request.url.hasQuery ? '?${request.url.query}' : '');
+  final message = [
+    request.method.toUpperCase(),
+    target,
+    timestamp,
+    nonce,
+    bodyHashHex,
+  ].join('\n');
+  final valid = await Ed25519().verify(
+    utf8.encode(message),
+    signature: Signature(
+      signatureBytes,
+      publicKey: SimplePublicKey(publicKey, type: KeyPairType.ed25519),
+    ),
+  );
+  expect(valid, isTrue);
+}
 
 void main() {
   setUp(() {
@@ -74,7 +110,7 @@ void main() {
     session.dispose();
   });
 
-  test('blocks HTTP credentials even when a legacy consent is stored',
+  test('drops legacy HTTP credentials and permits private HTTP health checks',
       () async {
     SharedPreferences.setMockInitialValues({
       'server_url': 'http://192.168.1.40:4173',
@@ -87,7 +123,7 @@ void main() {
       vault: vault,
       client: MockClient((request) async {
         requests.add(request);
-        return http.Response('{"records":[]}', 200);
+        return http.Response('{"ok":true}', 200);
       }),
     );
     await session.restore();
@@ -99,21 +135,20 @@ void main() {
         isA<MobileApiException>().having(
           (error) => error.code,
           'code',
-          MobileErrorCode.insecureHttpHostNotAllowed,
+          MobileErrorCode.connectFirst,
         ),
       ),
     );
-    await expectLater(
-      session.checkServer('http://192.168.1.40:4173'),
-      throwsA(isA<MobileApiException>()),
-    );
-    expect(requests, isEmpty);
+    await session.checkServer('http://192.168.1.40:4173');
+    expect(requests, hasLength(1));
+    expect(requests.single.url.path, '/api/health');
+    expect(requests.single.headers['Authorization'], isNull);
     final preferences = await SharedPreferences.getInstance();
     expect(preferences.get('mobile.allow-insecure-http'), isNull);
     session.dispose();
   });
 
-  test('rejects selecting an HTTP server on every platform', () async {
+  test('allows private HTTP but rejects public HTTP servers', () async {
     SharedPreferences.setMockInitialValues({
       'server_url': 'http://192.168.1.40:4173',
       'mobile.allow-insecure-http': true,
@@ -137,15 +172,22 @@ void main() {
         isA<MobileApiException>().having(
           (error) => error.code,
           'code',
-          MobileErrorCode.insecureHttpHostNotAllowed,
+          MobileErrorCode.connectFirst,
         ),
       ),
     );
+    await session.setServerUrl('http://192.168.1.41:4173');
     await expectLater(
       session.setServerUrl(
-        'http://192.168.1.41:4173',
+        'http://public.example.com',
       ),
-      throwsA(isA<MobileApiException>()),
+      throwsA(
+        isA<MobileApiException>().having(
+          (error) => error.code,
+          'code',
+          MobileErrorCode.insecureHttpHostNotAllowed,
+        ),
+      ),
     );
     expect(requests, isEmpty);
     session.dispose();
@@ -677,7 +719,7 @@ void main() {
     unavailable.dispose();
   });
 
-  test('does not send even health checks over HTTP', () async {
+  test('sends private HTTP health checks without credentials', () async {
     final requests = <http.Request>[];
     final session = MobileSession(
       vault: MemoryCredentialVault(),
@@ -687,16 +729,13 @@ void main() {
       }),
     );
 
-    await expectLater(
-      session.checkServer('http://192.168.1.40'),
-      throwsA(isA<MobileApiException>()),
-    );
-    expect(requests, isEmpty);
+    await session.checkServer('http://192.168.1.40');
+    expect(requests, hasLength(1));
+    expect(requests.single.headers['Authorization'], isNull);
     session.dispose();
   });
 
-  test('restores HTTP credentials without considering the profile connected',
-      () async {
+  test('removes legacy bearer credentials restored for HTTP', () async {
     final vault = MemoryCredentialVault()
       ..values['mobile.access-token'] = 'mobile-token';
     SharedPreferences.setMockInitialValues({
@@ -707,14 +746,31 @@ void main() {
     await session.restore();
 
     expect(session.serverUrl, 'http://192.168.1.40:4173');
-    expect(session.accessToken, 'mobile-token');
+    expect(session.accessToken, isNull);
     expect(session.isConnected, isFalse);
     expect(session.isWaitingForApproval, isFalse);
-    expect(vault.values, {'mobile.access-token': 'mobile-token'});
+    expect(vault.values, isEmpty);
     expect(
       SharedPreferences.getInstance().then((prefs) => prefs.get('server_url')),
       completion('http://192.168.1.40:4173'),
     );
+    session.dispose();
+  });
+
+  test('clears legacy HTTP pairing poll credentials during restore', () async {
+    final vault = MemoryCredentialVault()
+      ..values['mobile.pending-request-id'] = 'request-1'
+      ..values['mobile.pending-poll-token'] =
+          'poll-secret-000000000000000000000000';
+    SharedPreferences.setMockInitialValues({
+      'server_url': 'http://192.168.1.40:4173',
+    });
+    final session = MobileSession(vault: vault);
+
+    await session.restore();
+
+    expect(session.isWaitingForApproval, isFalse);
+    expect(vault.values, isEmpty);
     session.dispose();
   });
 
@@ -837,6 +893,103 @@ void main() {
     expect(await session.logout(), isNull);
     expect(session.isConnected, isFalse);
     expect(vault.values, isEmpty);
+    session.dispose();
+  });
+
+  test('uses signed proofs for pairing and private HTTP API calls', () async {
+    SharedPreferences.setMockInitialValues({});
+    final vault = MemoryCredentialVault();
+    final requests = <http.Request>[];
+    var publicKeyBytes = <int>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      if (request.url.path == '/api/mobile/connect/init') {
+        expect(request.url.scheme, 'http');
+        expect(request.headers['Authorization'], isNull);
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final publicKey = body['publicKey'] as String;
+        publicKeyBytes = base64Url.decode(base64Url.normalize(publicKey));
+        expect(publicKeyBytes, hasLength(32));
+        await _expectValidMobileProof(
+          request,
+          proofId: 'init:${body['deviceId']}',
+          publicKey: publicKeyBytes,
+        );
+        return http.Response(
+          '{"requestId":"request-1","expiresAt":"2030-01-01T00:00:00.000Z"}',
+          201,
+        );
+      }
+      if (request.url.path == '/api/mobile/connect/status') {
+        expect(request.headers['X-Mobile-Poll-Token'], isNull);
+        await _expectValidMobileProof(
+          request,
+          proofId: 'request-1',
+          publicKey: publicKeyBytes,
+        );
+        return http.Response(
+            '{"requestId":"request-1","state":"approved"}', 200);
+      }
+      if (request.url.path == '/api/mobile/connect/exchange') {
+        expect(jsonDecode(request.body), {'requestId': 'request-1'});
+        await _expectValidMobileProof(
+          request,
+          proofId: 'request-1',
+          publicKey: publicKeyBytes,
+        );
+        return http.Response(
+          '{"credentialId":"credential-1","accountName":"admin","instanceId":"instance-1"}',
+          201,
+        );
+      }
+      if (request.url.path == '/api/screens') {
+        await _expectValidMobileProof(
+          request,
+          proofId: 'credential-1',
+          publicKey: publicKeyBytes,
+        );
+        expect(request.headers['Authorization'], isNull);
+        return http.Response('{"records":[]}', 200);
+      }
+      if (request.url.path == '/api/mobile/connect/rotate') {
+        await _expectValidMobileProof(
+          request,
+          proofId: 'credential-1',
+          publicKey: publicKeyBytes,
+        );
+        return http.Response('{"credentialId":"credential-2"}', 200);
+      }
+      if (request.url.path == '/api/mobile/connect/revoke') {
+        await _expectValidMobileProof(
+          request,
+          proofId: 'credential-2',
+          publicKey: publicKeyBytes,
+        );
+        return http.Response('{"ok":true}', 200);
+      }
+      return http.Response('{"error":{"message":"Unexpected request"}}', 404);
+    });
+    final session = MobileSession(vault: vault, client: client);
+    await session.restore();
+    await session.setServerUrl('http://192.168.1.40');
+    await session.requestApproval(
+      deviceName: 'Field tablet',
+      platform: 'android',
+    );
+
+    expect(await session.pollApproval(), isTrue);
+    expect(session.isConnected, isTrue);
+    expect(session.accessToken, isNull);
+    expect(vault.values.containsKey('mobile.access-token'), isFalse);
+    expect(vault.values.containsKey('mobile.pending-poll-token'), isFalse);
+    expect(vault.values.containsKey('mobile.signing-private-key'), isTrue);
+
+    await session.loadScreens();
+    await session.rotateAccessToken();
+    expect(vault.values['mobile.signed-credential-id'], 'credential-2');
+    expect(await session.logout(), isNull);
+    expect(vault.values, isEmpty);
+    expect(requests, hasLength(6));
     session.dispose();
   });
 

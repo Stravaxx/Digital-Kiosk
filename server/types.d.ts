@@ -29,9 +29,13 @@ declare module "fastify" {
       ownerId: string
       scopes: string[]
       instanceId: string | null
+      authMethod?: "bearer" | "signature"
+      mobileSigningPublicKey?: string
     } | null
     desktopMonitorAuth: {
       instanceId: string
     } | null
+    mobileRawBody?: Buffer
+    mobileProofId?: string
   }
 }

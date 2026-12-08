@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -76,6 +77,8 @@ class MobileSession extends ChangeNotifier {
   final String? _profileId;
   String? _serverUrl;
   String? _accessToken;
+  String? _signedCredentialId;
+  SimpleKeyPair? _signingKeyPair;
   String? _pendingRequestId;
   String? _pendingPollToken;
   Uri? _approvalUri;
@@ -102,6 +105,8 @@ class MobileSession extends ChangeNotifier {
   String get _pollTokenKey => _profileId == null
       ? _legacyPollTokenKey
       : '${_storagePrefix}pending-poll-token';
+  String get _signedCredentialIdKey => '${_storagePrefix}signed-credential-id';
+  String get _signingPrivateKeyKey => '${_storagePrefix}signing-private-key';
   String get _accountNameKey => '${_storagePrefix}account-name';
   String get _instanceIdKey => '${_storagePrefix}instance-id';
   String get _instanceNameKey => '${_storagePrefix}instance-name';
@@ -111,11 +116,10 @@ class MobileSession extends ChangeNotifier {
   String? get instanceId => _instanceId;
   String? get instanceName => _instanceName;
   String? get accessToken => _accessToken;
-  bool get isConnected {
-    final serverUrl = _serverUrl;
-    if (_accessToken == null || serverUrl == null) return false;
-    return Uri.parse(serverUrl).scheme == 'https';
-  }
+  bool get isConnected =>
+      _serverUrl != null &&
+      ((_signedCredentialId != null && _signingKeyPair != null) ||
+          (_accessToken != null && Uri.parse(_serverUrl!).scheme == 'https'));
 
   bool get isBusy => _busy;
   bool get isWaitingForApproval => _pendingRequestId != null;
@@ -125,6 +129,27 @@ class MobileSession extends ChangeNotifier {
   Uri? get approvalUri => _approvalUri;
 
   Future<void> rotateAccessToken() async {
+    final signedCredentialId = _signedCredentialId;
+    if (signedCredentialId != null && _signingKeyPair != null) {
+      final result = await _request(
+        'POST',
+        _requireServer(),
+        '/api/mobile/connect/rotate',
+        proofId: signedCredentialId,
+        acceptedStatusCodes: const {200},
+      );
+      final replacementId = result['credentialId'];
+      if (replacementId is! String || replacementId.isEmpty) {
+        throw const MobileApiException(
+          'Le serveur n’a pas renouvelé le credential mobile.',
+        );
+      }
+      await _vault.write(_signedCredentialIdKey, replacementId);
+      _signedCredentialId = replacementId;
+      _connectionError = null;
+      notifyListeners();
+      return;
+    }
     final token = _accessToken;
     if (token == null) return;
     final server = _requireServer();
@@ -174,8 +199,26 @@ class MobileSession extends ChangeNotifier {
     _instanceId = prefs.getString(_instanceIdKey);
     _instanceName = prefs.getString(_instanceNameKey);
     _accessToken = await _vault.read(_accessTokenKey);
+    _signedCredentialId = await _vault.read(_signedCredentialIdKey);
+    final privateKeySeed = await _vault.read(_signingPrivateKeyKey);
+    if (privateKeySeed != null) {
+      _signingKeyPair = await _keyPairFromSeed(
+        base64Url.decode(base64Url.normalize(privateKeySeed)),
+      );
+    }
+    if (_serverUrl != null &&
+        Uri.parse(_serverUrl!).scheme == 'http' &&
+        _accessToken != null) {
+      _accessToken = null;
+      await _vault.delete(_accessTokenKey);
+    }
     _pendingRequestId = await _vault.read(_requestIdKey);
     _pendingPollToken = await _vault.read(_pollTokenKey);
+    if (_serverUrl != null &&
+        Uri.parse(_serverUrl!).scheme == 'http' &&
+        _pendingPollToken != null) {
+      await _clearPendingRequest();
+    }
     if (_accessToken != null && _pendingRequestId != null) {
       await _clearPendingRequest();
     }
@@ -187,11 +230,15 @@ class MobileSession extends ChangeNotifier {
 
   Future<void> setServerUrl(String value) async {
     final server = normalizeServerUrl(value);
-    _requireHttps(Uri.parse(server));
+    _requireSecureTransport(Uri.parse(server));
     final prefs = await SharedPreferences.getInstance();
     if (_serverUrl != server) {
       _accessToken = null;
       await _vault.delete(_accessTokenKey);
+      _signedCredentialId = null;
+      _signingKeyPair = null;
+      await _vault.delete(_signedCredentialIdKey);
+      await _vault.delete(_signingPrivateKeyKey);
       await _clearPendingRequest();
       _accountName = null;
       _instanceId = null;
@@ -213,7 +260,7 @@ class MobileSession extends ChangeNotifier {
 
   Future<void> checkServer(String value) async {
     final server = normalizeServerUrl(value);
-    _requireHttps(Uri.parse(server));
+    _requireSecureTransport(Uri.parse(server));
     try {
       final health = await _request(
         'GET',
@@ -270,10 +317,10 @@ class MobileSession extends ChangeNotifier {
         .toString();
   }
 
-  void _requireHttps(Uri uri) {
-    if (uri.scheme != 'http') return;
+  void _requireSecureTransport(Uri uri) {
+    if (uri.scheme == 'https' || _isPrivateHost(uri.host)) return;
     throw const MobileApiException(
-      'HTTPS est obligatoire pour protéger les identifiants en transit.',
+      'HTTP n’est autorisé que pour les hôtes du réseau privé.',
       code: MobileErrorCode.insecureHttpHostNotAllowed,
     );
   }
@@ -288,14 +335,24 @@ class MobileSession extends ChangeNotifier {
     try {
       final deviceId = await _deviceId();
       final packageInfo = await PackageInfo.fromPlatform();
+      final signedConnection = Uri.parse(server).scheme == 'http';
+      final signingKeyPair =
+          signedConnection ? await _loadOrCreateSigningKeyPair() : null;
+      final publicKey = signingKeyPair == null
+          ? null
+          : _encodeBase64Url(
+              (await signingKeyPair.extractPublicKey()).bytes,
+            );
       final result = await _request(
         'POST',
         server,
         '/api/mobile/connect/init',
+        proofId: signedConnection ? 'init:$deviceId' : null,
         body: {
           'deviceId': deviceId,
           'deviceName': deviceName,
           'platform': platform,
+          if (publicKey != null) 'publicKey': publicKey,
           'deviceType': deviceType,
           'clientVersion': packageInfo.version,
           'osVersion': kIsWeb ? 'Web' : Platform.operatingSystemVersion,
@@ -304,14 +361,21 @@ class MobileSession extends ChangeNotifier {
       );
       _pendingRequestId = result['requestId'] as String?;
       _pendingPollToken = result['pollToken'] as String?;
-      if (_pendingRequestId == null || _pendingPollToken == null) {
+      if (_pendingRequestId == null ||
+          (signedConnection && _pendingPollToken != null) ||
+          (!signedConnection &&
+              (_pendingPollToken == null || _pendingPollToken!.length < 32))) {
         throw const MobileApiException(
           'Le serveur a renvoyé une demande incomplète.',
           code: MobileErrorCode.incompleteApproval,
         );
       }
       await _vault.write(_requestIdKey, _pendingRequestId!);
-      await _vault.write(_pollTokenKey, _pendingPollToken!);
+      if (_pendingPollToken == null) {
+        await _vault.delete(_pollTokenKey);
+      } else {
+        await _vault.write(_pollTokenKey, _pendingPollToken!);
+      }
       _approvalUri = _approvalUrl(server, _pendingRequestId!);
       _connectionError = null;
       _connectionErrorCode = null;
@@ -331,7 +395,9 @@ class MobileSession extends ChangeNotifier {
     final server = _requireServer();
     final requestId = _pendingRequestId;
     final pollToken = _pendingPollToken;
-    if (requestId == null || pollToken == null) {
+    final signedConnection = pollToken == null;
+    if (requestId == null ||
+        (signedConnection && Uri.parse(server).scheme != 'http')) {
       throw const MobileApiException(
         'Aucune demande de connexion en attente.',
         code: MobileErrorCode.noPendingApproval,
@@ -342,7 +408,8 @@ class MobileSession extends ChangeNotifier {
       server,
       '/api/mobile/connect/status',
       query: {'requestId': requestId},
-      headers: {'X-Mobile-Poll-Token': pollToken},
+      proofId: signedConnection ? requestId : null,
+      headers: pollToken == null ? null : {'X-Mobile-Poll-Token': pollToken},
     );
     switch (status['state']) {
       case 'pending':
@@ -360,7 +427,8 @@ class MobileSession extends ChangeNotifier {
         return false;
       case 'approved':
         final exchangeToken = status['exchangeToken'];
-        if (exchangeToken is! String || exchangeToken.length < 32) {
+        if (!signedConnection &&
+            (exchangeToken is! String || exchangeToken.length < 32)) {
           throw const MobileApiException(
             'Réponse d’approbation invalide.',
             code: MobileErrorCode.invalidApproval,
@@ -370,22 +438,31 @@ class MobileSession extends ChangeNotifier {
           'POST',
           server,
           '/api/mobile/connect/exchange',
+          proofId: signedConnection ? requestId : null,
           body: {
             'requestId': requestId,
-            'pollToken': pollToken,
-            'exchangeToken': exchangeToken,
+            if (pollToken != null) 'pollToken': pollToken,
+            if (exchangeToken is String) 'exchangeToken': exchangeToken,
           },
           acceptedStatusCodes: const {201},
         );
         final token = exchanged['accessToken'];
-        if (token is! String || token.isEmpty) {
+        final credentialId = exchanged['credentialId'];
+        if (signedConnection
+            ? credentialId is! String || credentialId.isEmpty
+            : token is! String || token.isEmpty) {
           throw const MobileApiException(
             'Le serveur n’a pas délivré de credential.',
             code: MobileErrorCode.missingCredential,
           );
         }
-        await _vault.write(_accessTokenKey, token);
-        _accessToken = token;
+        if (signedConnection) {
+          await _vault.write(_signedCredentialIdKey, credentialId as String);
+          _signedCredentialId = credentialId;
+        } else {
+          await _vault.write(_accessTokenKey, token as String);
+          _accessToken = token;
+        }
         final preferences = await SharedPreferences.getInstance();
         _accountName = exchanged['accountName'] is String
             ? exchanged['accountName'] as String
@@ -659,8 +736,26 @@ class MobileSession extends ChangeNotifier {
     _logoutWarningCode = null;
     final server = _serverUrl;
     final token = _accessToken;
+    final signedCredentialId = _signedCredentialId;
     String? revokeError;
-    if (server != null && token != null) {
+    if (server != null &&
+        signedCredentialId != null &&
+        _signingKeyPair != null) {
+      try {
+        await _request(
+          'POST',
+          server,
+          '/api/mobile/connect/revoke',
+          proofId: signedCredentialId,
+        );
+      } catch (_) {
+        revokeError =
+            'La session a été supprimée de cet appareil, mais le serveur n’a pas pu être joint pour révoquer le credential.';
+        _logoutWarningCode = MobileErrorCode.revokeFailed;
+      }
+    } else if (server != null &&
+        token != null &&
+        Uri.parse(server).scheme == 'https') {
       try {
         await _request(
           'POST',
@@ -675,7 +770,11 @@ class MobileSession extends ChangeNotifier {
       }
     }
     _accessToken = null;
+    _signedCredentialId = null;
+    _signingKeyPair = null;
     await _vault.delete(_accessTokenKey);
+    await _vault.delete(_signedCredentialIdKey);
+    await _vault.delete(_signingPrivateKeyKey);
     await _clearPendingRequest();
     _connectionError = null;
     _connectionErrorCode = null;
@@ -745,8 +844,31 @@ class MobileSession extends ChangeNotifier {
     Set<int> acceptedStatusCodes = const {200},
   }) async {
     final server = _requireServer();
+    final signedCredentialId = _signedCredentialId;
+    if (signedCredentialId != null && _signingKeyPair != null) {
+      try {
+        return await _request(
+          method,
+          server,
+          path,
+          query: query,
+          body: body,
+          proofId: signedCredentialId,
+          acceptedStatusCodes: acceptedStatusCodes,
+        );
+      } on MobileApiException catch (error) {
+        if (error.statusCode == 401) {
+          await _vault.delete(_signedCredentialIdKey);
+          _signedCredentialId = null;
+          _connectionError = 'La session a expiré. Reconnectez-vous.';
+          _connectionErrorCode = MobileErrorCode.sessionExpired;
+          notifyListeners();
+        }
+        rethrow;
+      }
+    }
     final token = _accessToken;
-    if (token == null) {
+    if (token == null || Uri.parse(server).scheme != 'https') {
       throw const MobileApiException(
         'Connectez d’abord cette instance.',
         code: MobileErrorCode.connectFirst,
@@ -781,16 +903,39 @@ class MobileSession extends ChangeNotifier {
     Map<String, String>? query,
     Map<String, String>? headers,
     Map<String, dynamic>? body,
+    String? proofId,
     Set<int> acceptedStatusCodes = const {200},
   }) async {
     final safeServer = normalizeServerUrl(server);
     final uri =
         Uri.parse(safeServer).resolve(path).replace(queryParameters: query);
-    _requireHttps(uri);
+    _requireSecureTransport(uri);
     final requestHeaders = <String, String>{
       if (body != null) 'Content-Type': 'application/json',
       ...?headers,
     };
+    if (uri.scheme == 'http' &&
+        requestHeaders.keys.any(
+          (key) =>
+              key.toLowerCase() == 'authorization' ||
+              key.toLowerCase() == 'x-mobile-poll-token',
+        )) {
+      throw const MobileApiException(
+        'Les credentials Bearer ne peuvent pas être envoyés en HTTP.',
+        code: MobileErrorCode.insecureHttpHostNotAllowed,
+      );
+    }
+    final encodedBody = body == null ? null : jsonEncode(body);
+    if (proofId != null) {
+      requestHeaders.addAll(
+        await _signatureHeaders(
+          proofId: proofId,
+          method: method,
+          uri: uri,
+          body: encodedBody == null ? const [] : utf8.encode(encodedBody),
+        ),
+      );
+    }
     late http.Response response;
     try {
       if (method != 'GET' &&
@@ -802,7 +947,7 @@ class MobileSession extends ChangeNotifier {
       final outgoing = http.Request(method, uri)
         ..followRedirects = false
         ..headers.addAll(requestHeaders);
-      if (body != null) outgoing.body = jsonEncode(body);
+      if (encodedBody != null) outgoing.body = encodedBody;
       final streamed =
           await _client.send(outgoing).timeout(const Duration(seconds: 20));
       response = await http.Response.fromStream(streamed)
@@ -865,6 +1010,97 @@ class MobileSession extends ChangeNotifier {
       await prefs.setString(_deviceIdKey, id);
     }
     return id;
+  }
+
+  Future<SimpleKeyPair> _loadOrCreateSigningKeyPair() async {
+    final cached = _signingKeyPair;
+    if (cached != null) return cached;
+
+    final storedSeed = await _vault.read(_signingPrivateKeyKey);
+    if (storedSeed != null) {
+      _signingKeyPair = await _keyPairFromSeed(
+        base64Url.decode(base64Url.normalize(storedSeed)),
+      );
+      return _signingKeyPair!;
+    }
+
+    final generated = await Ed25519().newKeyPair();
+    final seed = await generated.extractPrivateKeyBytes();
+    await _vault.write(_signingPrivateKeyKey, _encodeBase64Url(seed));
+    _signingKeyPair = await _keyPairFromSeed(seed);
+    return _signingKeyPair!;
+  }
+
+  Future<SimpleKeyPair> _keyPairFromSeed(List<int> seed) =>
+      Ed25519().newKeyPairFromSeed(seed);
+
+  Future<Map<String, String>> _signatureHeaders({
+    required String proofId,
+    required String method,
+    required Uri uri,
+    required List<int> body,
+  }) async {
+    final keyPair = await _loadOrCreateSigningKeyPair();
+    final nonce = _encodeBase64Url(
+      List<int>.generate(24, (_) => Random.secure().nextInt(256)),
+    );
+    final timestamp = DateTime.now().millisecondsSinceEpoch.toString();
+    final bodyHash = await Sha256().hash(body);
+    final bodyHashHex = bodyHash.bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final message = [
+      method.toUpperCase(),
+      _requestTarget(uri),
+      timestamp,
+      nonce,
+      bodyHashHex,
+    ].join('\n');
+    final signature = await Ed25519().sign(
+      utf8.encode(message),
+      keyPair: keyPair,
+    );
+    return {
+      'X-DK-Mobile-Id': proofId,
+      'X-DK-Mobile-Timestamp': timestamp,
+      'X-DK-Mobile-Nonce': nonce,
+      'X-DK-Mobile-Signature': _encodeBase64Url(signature.bytes),
+    };
+  }
+
+  String _requestTarget(Uri uri) {
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    return uri.hasQuery ? '$path?${uri.query}' : path;
+  }
+
+  String _encodeBase64Url(List<int> bytes) =>
+      base64Url.encode(bytes).replaceAll('=', '');
+
+  bool _isPrivateHost(String host) {
+    final normalizedHost = host.toLowerCase();
+    if (normalizedHost == 'localhost' ||
+        normalizedHost.endsWith('.localhost') ||
+        normalizedHost.endsWith('.local') ||
+        normalizedHost.endsWith('.lan') ||
+        normalizedHost.endsWith('.internal') ||
+        normalizedHost.endsWith('.home.arpa')) {
+      return true;
+    }
+    final address = InternetAddress.tryParse(normalizedHost);
+    if (address == null) return false;
+    if (address.type == InternetAddressType.IPv4) {
+      final bytes = address.rawAddress;
+      return bytes[0] == 10 ||
+          bytes[0] == 127 ||
+          (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+          (bytes[0] == 192 && bytes[1] == 168) ||
+          (bytes[0] == 169 && bytes[1] == 254) ||
+          (bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127);
+    }
+    final bytes = address.rawAddress;
+    return address.isLoopback ||
+        (bytes[0] & 0xfe) == 0xfc ||
+        (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80);
   }
 
   String _requireServer() {

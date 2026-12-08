@@ -279,8 +279,8 @@ const _messages = <CompanionMessage, _LocalizedText>{
     en: 'Server IP address or hostname',
   ),
   CompanionMessage.defaultProtocolHelp: (
-    fr: 'HTTPS et le port 4173 sont utilisés par défaut. Une connexion HTTPS valide est obligatoire sur toutes les plateformes pour protéger les identifiants.',
-    en: 'HTTPS and port 4173 are used by default. A valid HTTPS connection is required on every platform to protect credentials.',
+    fr: 'HTTPS et le port 4173 sont utilisés par défaut. HTTP est accepté uniquement sur un réseau privé avec une authentification signée; les données échangées ne sont toutefois pas chiffrées.',
+    en: 'HTTPS and port 4173 are used by default. HTTP is allowed only on a private network with signed authentication; exchanged data is not encrypted.',
   ),
   CompanionMessage.continueAction: (fr: 'Continuer', en: 'Continue'),
   CompanionMessage.permissionsNotice: (
@@ -707,12 +707,12 @@ const _messages = <CompanionMessage, _LocalizedText>{
     en: 'Connect to instance',
   ),
   CompanionMessage.approveInAdminPanel: (
-    fr: 'Validez cette demande dans le panneau d’administration de votre instance. Le code de poll reste dans le stockage sécurisé.',
-    en: 'Approve this request in your instance’s admin panel. The polling code remains in secure storage.',
+    fr: 'Validez cette demande dans le panneau d’administration de votre instance. La clé privée de cet appareil reste dans le stockage sécurisé.',
+    en: 'Approve this request in your instance’s admin panel. This device’s private key remains in secure storage.',
   ),
   CompanionMessage.serverUrlSecurityNotice: (
-    fr: 'HTTP n’est pas chiffré et ne peut pas protéger les identifiants. Configurez un point d’accès HTTPS valide avant de vous connecter.',
-    en: 'HTTP is unencrypted and cannot protect credentials. Configure a valid HTTPS endpoint before connecting.',
+    fr: 'HTTP n’est pas chiffré. Sur un réseau privé, l’authentification signée évite d’envoyer un credential réutilisable en clair, mais ne protège pas le contenu contre une interception active.',
+    en: 'HTTP is unencrypted. On a private network, signed authentication avoids sending a reusable credential in clear text, but does not protect content from active interception.',
   ),
   CompanionMessage.waitingApproval: (
     fr: 'En attente d’approbation. Cette fenêtre se met à jour automatiquement.',
@@ -755,8 +755,8 @@ const _messages = <CompanionMessage, _LocalizedText>{
     en: 'Enter a valid server URL.',
   ),
   CompanionMessage.insecureHttpHostNotAllowed: (
-    fr: 'HTTPS est obligatoire pour protéger les identifiants en transit.',
-    en: 'HTTPS is required to protect credentials in transit.',
+    fr: 'HTTP n’est autorisé que pour les hôtes du réseau privé.',
+    en: 'HTTP is allowed only for private-network hosts.',
   ),
   CompanionMessage.incompleteApproval: (
     fr: 'Le serveur a renvoyé une demande incomplète.',
