@@ -143,6 +143,7 @@ jobs:
           docker run --network host --rm \
             --volume "$RUNNER_TEMP/zap:/zap/wrk:rw" \
             --user "$(id -u):$(id -g)" \
+            --env HOME=/zap/wrk \
             ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py \
               -t http://127.0.0.1:4173 \
