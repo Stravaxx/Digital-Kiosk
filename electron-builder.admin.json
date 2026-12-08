@@ -35,6 +35,13 @@
       "filter": [
         "**/*"
       ]
+    },
+    {
+      "from": "clients/Manager/app-bundle/node_modules",
+      "to": "app-bundle/node_modules",
+      "filter": [
+        "**/*"
+      ]
     }
   ],
   "asar": true,
