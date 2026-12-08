@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict")
-const { spawn } = require("node:child_process")
+const { spawn, spawnSync } = require("node:child_process")
 const fs = require("node:fs")
 const http = require("node:http")
 const os = require("node:os")
@@ -21,6 +21,52 @@ function resolveExecutable(appPath) {
   const executable = candidates.find((candidate) => fs.existsSync(candidate))
   assert.ok(executable, `No packaged Electron executable found at ${resolvedPath}.`)
   return executable
+}
+
+function resolveServerBundle(appPath, executable) {
+  const resolvedPath = path.resolve(appPath)
+  if (process.platform === "darwin" && resolvedPath.endsWith(".app")) {
+    return path.join(resolvedPath, "Contents", "Resources", "app-bundle")
+  }
+  if (process.platform === "win32" && fs.statSync(resolvedPath).isDirectory()) {
+    return path.join(resolvedPath, "resources", "app-bundle")
+  }
+  return path.join(path.dirname(executable), "resources", "app-bundle")
+}
+
+function assertPackagedServerDependencies(bundlePath) {
+  const manifestPath = path.join(bundlePath, "package.json")
+  assert.ok(
+    fs.existsSync(manifestPath),
+    `Packaged server manifest not found at ${manifestPath}.`,
+  )
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"))
+  const missingDependencies = Object.keys(manifest.dependencies || {}).filter(
+    (dependency) =>
+      !fs.existsSync(
+        path.join(bundlePath, "node_modules", dependency, "package.json"),
+      ),
+  )
+  assert.deepEqual(
+    missingDependencies,
+    [],
+    `Packaged server is missing production dependencies: ${missingDependencies.join(", ")}`,
+  )
+
+  const zodImport = spawnSync(
+    process.execPath,
+    ["--input-type=module", "--eval", "await import('zod')"],
+    {
+      cwd: bundlePath,
+      encoding: "utf8",
+      env: { ...process.env, NODE_PATH: "" },
+    },
+  )
+  assert.equal(
+    zodImport.status,
+    0,
+    `Packaged server cannot resolve Zod from its own bundle: ${zodImport.stderr || zodImport.error?.message || "unknown error"}`,
+  )
 }
 
 async function getFreePorts(count) {
@@ -213,6 +259,8 @@ test("packaged Electron runtime controls, monitoring, logs, and Admin access", {
   timeout: 180_000,
 }, async () => {
   const executable = resolveExecutable(packagedAppPath)
+  const serverBundle = resolveServerBundle(packagedAppPath, executable)
+  assertPackagedServerDependencies(serverBundle)
   const profileDir = fs.mkdtempSync(
     path.join(os.tmpdir(), "digital-kiosk-electron-smoke-"),
   )

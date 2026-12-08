@@ -5,6 +5,9 @@ const { rebuild } = require("@electron/rebuild")
 
 const projectRoot = path.resolve(__dirname, "..")
 const bundleRoot = path.join(projectRoot, "clients", "Manager", "app-bundle")
+const packageManifest = JSON.parse(
+  fs.readFileSync(path.join(projectRoot, "package.json"), "utf-8"),
+)
 const electronVersion = JSON.parse(
   fs.readFileSync(
     path.join(projectRoot, "node_modules", "electron", "package.json"),
@@ -87,6 +90,33 @@ async function prepare() {
       "--no-bin-links",
       "--legacy-peer-deps",
     ])
+    const missingDependencies = Object.keys(packageManifest.dependencies).filter(
+      (dependency) =>
+        !fs.existsSync(
+          path.join(stagingRoot, "node_modules", dependency, "package.json"),
+        ),
+    )
+    if (missingDependencies.length > 0) {
+      throw new Error(
+        `Electron server bundle is missing production dependencies: ${missingDependencies.join(", ")}`,
+      )
+    }
+    const zodImport = spawnSync(
+      process.execPath,
+      ["--input-type=module", "--eval", "await import('zod')"],
+      {
+        cwd: stagingRoot,
+        encoding: "utf8",
+        env: { ...process.env, NODE_PATH: "" },
+      },
+    )
+    if (zodImport.error) throw zodImport.error
+    if (zodImport.status !== 0) {
+      throw new Error(
+        `Electron server bundle cannot resolve Zod: ${zodImport.stderr || "unknown error"}`,
+      )
+    }
+
     await rebuild({
       buildPath: stagingRoot,
       electronVersion,
@@ -123,8 +153,20 @@ async function prepare() {
     }
 
     if (previousBundleWasGenerated) {
-      fs.rmSync(previousBundle, { recursive: true, force: true })
-      previousBundle = undefined
+      try {
+        fs.rmSync(previousBundle, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 100,
+        })
+        previousBundle = undefined
+      } catch (error) {
+        console.warn(
+          `Could not remove the previous generated bundle; preserving it at ${previousBundle}:`,
+          error,
+        )
+      }
     }
     console.log(`Electron server bundle prepared in ${bundleRoot}`)
     if (previousBundle) {
