@@ -43,10 +43,10 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Configure local Node headers for native dependencies
+      - name: Download Node headers for native dependencies
         shell: bash
         run: |
-          node -e "const fs=require('fs');const path=require('path');let dir=path.dirname(process.execPath);while(!fs.existsSync(path.join(dir,'include','node','node.h'))){const parent=path.dirname(dir);if(parent===dir)throw new Error('Node headers were not found in the installed toolchain');dir=parent;}process.stdout.write('NODE_GYP_NODEDIR='+dir+'\n')" >> "$GITHUB_ENV"
+          echo "NODE_GYP_NODEDIR=$(bash scripts/download-node-gyp-headers.sh)" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -54,9 +54,8 @@ jobs:
           version: 9.15.9
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
-        env:
-          npm_config_nodedir: ${{ env.NODE_GYP_NODEDIR }}
+        shell: bash
+        run: npm_config_nodedir="$NODE_GYP_NODEDIR" npm ci --legacy-peer-deps
 
       - name: Validate localization catalogs
         run: npm run i18n:validate
@@ -240,10 +239,10 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Configure local Node headers for native dependencies
+      - name: Download Node headers for native dependencies
         shell: bash
         run: |
-          node -e "const fs=require('fs');const path=require('path');let dir=path.dirname(process.execPath);while(!fs.existsSync(path.join(dir,'include','node','node.h'))){const parent=path.dirname(dir);if(parent===dir)throw new Error('Node headers were not found in the installed toolchain');dir=parent;}process.stdout.write('NODE_GYP_NODEDIR='+dir+'\n')" >> "$GITHUB_ENV"
+          echo "NODE_GYP_NODEDIR=$(bash scripts/download-node-gyp-headers.sh)" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -251,9 +250,8 @@ jobs:
           version: 9.15.9
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
-        env:
-          npm_config_nodedir: ${{ env.NODE_GYP_NODEDIR }}
+        shell: bash
+        run: npm_config_nodedir="$NODE_GYP_NODEDIR" npm ci --legacy-peer-deps
 
       - name: Install Player dependencies
         working-directory: clients/player
@@ -310,15 +308,14 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Configure local Node headers for native dependencies
+      - name: Download Node headers for native dependencies
         shell: bash
         run: |
-          node -e "const fs=require('fs');const path=require('path');let dir=path.dirname(process.execPath);while(!fs.existsSync(path.join(dir,'include','node','node.h'))){const parent=path.dirname(dir);if(parent===dir)throw new Error('Node headers were not found in the installed toolchain');dir=parent;}process.stdout.write('NODE_GYP_NODEDIR='+dir+'\n')" >> "$GITHUB_ENV"
+          echo "NODE_GYP_NODEDIR=$(bash scripts/download-node-gyp-headers.sh)" >> "$GITHUB_ENV"
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
-        env:
-          npm_config_nodedir: ${{ env.NODE_GYP_NODEDIR }}
+        shell: bash
+        run: npm_config_nodedir="$NODE_GYP_NODEDIR" npm ci --legacy-peer-deps
 
       - name: Build Admin and API
         run: npm run build
