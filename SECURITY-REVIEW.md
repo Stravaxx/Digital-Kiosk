@@ -60,6 +60,22 @@ revoked and replaced.
   are no longer in the local object database. No advertised GitHub ref
   contained the commit. The Player needs a new pairing before it can sync.
 
+## CI and Release Readiness
+
+- Local validation passes for typecheck, application build, documentation
+  build, 395 unit/integration tests, 66 Electron/Player tests, Flutter analyze
+  and tests, Capacitor Android debug and unsigned release APKs, and the
+  Capacitor iOS Simulator build.
+- The current environment could not refresh `npm audit` because the npm
+  registry was unreachable. The Docker daemon is unavailable, so ZAP could
+  not run locally; Windows and Linux platform jobs still require GitHub
+  Actions. The Flutter macOS build also requires CocoaPods, which is not
+  installed locally.
+- Release acceptance remains blocked by roadmap task T029 until the target
+  deployment, backup/restore, migration rollback, and platform installation
+  checks are completed. The release workflow intentionally skips publishing
+  while that gate remains open.
+
 ## Scan Notes
 
 - The full-history Gitleaks scan returned 34 findings: one real private-key
@@ -76,5 +92,6 @@ revoked and replaced.
   known vulnerabilities.
 - No other high-confidence exploitable application-code issue was confirmed
   in the reviewed surfaces.
-- This was a static review. No DAST, production test, or Windows CI run for
-  this commit was performed.
+- The security review itself was static. DAST, production acceptance, and
+  Windows CI still require the corresponding GitHub or target-environment
+  runs.

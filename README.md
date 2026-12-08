@@ -23,7 +23,9 @@
   <img alt="Version" src="https://img.shields.io/badge/version-2.0.0-20bfae?style=for-the-badge">
   <img alt="Node.js 22+" src="https://img.shields.io/badge/Node.js-22%2B-43853d?style=for-the-badge&logo=node.js&logoColor=white">
   <img alt="Flutter 3.44.8" src="https://img.shields.io/badge/Flutter-3.44.8-02569B?style=for-the-badge&logo=flutter&logoColor=white">
-  <img alt="Licence non déclarée" src="https://img.shields.io/badge/licence-UNLICENSED-555?style=for-the-badge">
+  <a href="./LICENSE">
+    <img alt="AGPL-3.0-or-later" src="https://img.shields.io/badge/licence-AGPL--3.0--or--later-blue?style=for-the-badge">
+  </a>
 </p>
 
 <p align="center">
@@ -324,10 +326,16 @@ Avant une contribution :
 
 ### Licence et marques
 
-Le dépôt déclare actuellement `"UNLICENSED"` dans `package.json`; aucune licence
-open source n’est accordée par ce README. Digital Kiosk est un projet
-indépendant, sans affiliation avec Apple, Google ou Microsoft. Les noms et
-marques de produits cités appartiennent à leurs propriétaires respectifs.
+Le code du projet est distribué sous licence
+[GNU AGPL v3 ou toute version ultérieure](./LICENSE). Les composants tiers,
+marques, illustrations et contenus pour lesquels le projet ne détient pas les
+droits restent soumis à leurs propres licences et conditions. Consultez
+[SECURITY.md](./SECURITY.md) pour signaler une vulnérabilité et
+[CONTRIBUTING.md](./CONTRIBUTING.md) avant de contribuer.
+
+Digital Kiosk est un projet indépendant, sans affiliation avec Apple, Google
+ou Microsoft. Les noms et marques de produits cités appartiennent à leurs
+propriétaires respectifs.
 
 <p align="center">
   <strong>Digital Kiosk</strong><br>

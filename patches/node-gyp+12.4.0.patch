@@ -1,0 +1,38 @@
+diff --git a/node_modules/node-gyp/lib/install.js b/node_modules/node-gyp/lib/install.js
+index 3580cdd..3e53819 100644
+--- a/node_modules/node-gyp/lib/install.js
++++ b/node_modules/node-gyp/lib/install.js
+@@ -223,6 +223,10 @@ async function install (gyp, argv) {
+               throw new Error(`${res.status} response downloading ${release.tarballUrl}`)
+             }
+-
++
++            const downloadedTarball = path.resolve(
++              tarExtractDir,
++              path.basename(release.tarballUrl)
++            )
+             await pipeline(
+               res.body,
+               // content checksum
+@@ -231,13 +235,15 @@ async function install (gyp, argv) {
+                 contentShasums[filename] = checksum
+                 log.verbose('content checksum', filename, checksum)
+               }),
+-              tar.extract({
+-                strip: 1,
+-                cwd: tarExtractDir,
+-                filter: isValid,
+-                onwarn
+-              })
++              createWriteStream(downloadedTarball)
+             )
++            await tar.extract({
++              file: downloadedTarball,
++              strip: 1,
++              cwd: tarExtractDir,
++              filter: isValid,
++              onwarn
++            })
+           } catch (err) {
+           // something went wrong downloading the tarball?
+             if (err.code === 'ENOTFOUND') {

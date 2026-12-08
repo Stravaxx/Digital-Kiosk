@@ -1,5 +1,8 @@
 name: CI
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 on:
   push:
     branches:
@@ -30,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [22]
+        node-version: [22, 24]
 
     steps:
       - name: Checkout
@@ -73,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [22]
+        node-version: [22, 24]
 
     steps:
       - name: Checkout
@@ -246,46 +249,62 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build Admin and Player packages in a Linux Docker container
+      - name: Install Linux desktop build dependencies
         run: |
-          docker run --rm --platform linux/amd64 \
-            -v "${{ github.workspace }}:/workspace" \
-            -w /workspace \
-            node:22-bookworm \
-            bash -euc '
-              apt-get update
-              apt-get install -y --no-install-recommends \
-                build-essential \
-                fakeroot \
-                libasound2 \
-                libatk-bridge2.0-0 \
-                libatk1.0-0 \
-                libatspi2.0-0 \
-                libcairo2 \
-                libdrm-dev \
-                libfuse2 \
-                libgbm-dev \
-                libgtk-3-0 \
-                libnss3 \
-                libsecret-1-dev \
-                libx11-xcb1 \
-                libxcomposite1 \
-                libxdamage1 \
-                libxfixes3 \
-                libxkbcommon0 \
-                libxrandr2 \
-                libxss1 \
-                libxtst6 \
-                python3 \
-                pkg-config
-              rm -rf /var/lib/apt/lists/*
-              NODE_GYP_NODEDIR="$(bash scripts/download-node-gyp-headers.sh)"
-              npm_config_nodedir="$NODE_GYP_NODEDIR" npm ci --legacy-peer-deps
-              npm install --global pnpm@9.15.9
-              pnpm --dir clients/player install --frozen-lockfile
-              npm run package:admin:linux
-              npm run package:player:linux
-            '
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            fakeroot \
+            libasound2-dev \
+            libatk-bridge2.0-dev \
+            libatk1.0-dev \
+            libatspi2.0-dev \
+            libcairo2-dev \
+            libdrm-dev \
+            libfuse2 \
+            libgbm-dev \
+            libgtk-3-dev \
+            libnss3 \
+            libsecret-1-dev \
+            libx11-xcb-dev \
+            libxcomposite-dev \
+            libxdamage-dev \
+            libxfixes-dev \
+            libxkbcommon-dev \
+            libxrandr-dev \
+            libxss-dev \
+            libxtst-dev \
+            pkg-config \
+            python3
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Download Node headers for native dependencies
+        shell: bash
+        run: |
+          echo "NODE_GYP_NODEDIR=$(bash scripts/download-node-gyp-headers.sh)" >> "$GITHUB_ENV"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.9
+
+      - name: Install dependencies
+        shell: bash
+        run: npm_config_nodedir="$NODE_GYP_NODEDIR" npm ci --legacy-peer-deps
+
+      - name: Install Player dependencies
+        working-directory: clients/player
+        run: pnpm install --frozen-lockfile
+
+      - name: Package Admin and Player
+        run: |
+          npm run package:admin:linux
+          npm run package:player:linux
 
       - name: Upload Linux desktop packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -298,5 +317,171 @@ jobs:
             release/admin/*.blockmap
             release/player/*.AppImage
             release/player/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop-macos:
+    if: github.event_name != 'schedule'
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Download Node headers for native dependencies
+        shell: bash
+        run: |
+          echo "NODE_GYP_NODEDIR=$(bash scripts/download-node-gyp-headers.sh)" >> "$GITHUB_ENV"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.9
+
+      - name: Install dependencies
+        shell: bash
+        run: npm_config_nodedir="$NODE_GYP_NODEDIR" npm ci --legacy-peer-deps
+
+      - name: Install Player dependencies
+        working-directory: clients/player
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Electron tests
+        run: npm run test:electron
+
+      - name: Package Admin and Player
+        run: |
+          npm run package:admin:mac
+          npm run package:player:mac
+
+      - name: Smoke test packaged macOS Admin
+        shell: bash
+        run: |
+          APP_PATH="$(find release/admin -type d -name 'DK Server.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::Packaged DK Server.app not found."
+            exit 1
+          fi
+          DK_ELECTRON_PACKAGED_APP="$APP_PATH" npm run test:electron:packaged
+
+      - name: Upload macOS desktop packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: electron-macos-ci
+          path: |
+            release/admin/*.dmg
+            release/admin/*-mac.zip
+            release/admin/*.yml
+            release/admin/*.blockmap
+            release/player/*.dmg
+            release/player/*-mac.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  capacitor-player-android:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: clients/player/pnpm-lock.yaml
+
+      - name: Setup Java
+        uses: actions/setup-java@dded0888837ed1f317902acab8b2f3c1f86d3e2 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Player dependencies
+        working-directory: clients/player
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Capacitor Android Player
+        working-directory: clients/player
+        run: |
+          pnpm run build
+          pnpm cap sync android
+          cd android
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload Capacitor Android Player
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: capacitor-player-android-ci
+          path: clients/player/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  capacitor-player-ios:
+    if: github.event_name != 'schedule'
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: clients/player/pnpm-lock.yaml
+
+      - name: Install Player dependencies
+        working-directory: clients/player
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Capacitor iOS Simulator Player
+        working-directory: clients/player
+        run: |
+          pnpm run build
+          pnpm cap sync ios
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/capacitor-player-ios" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/capacitor-player-ios/Build/Products/Release-iphonesimulator/App.app" \
+            "$RUNNER_TEMP/capacitor-player-ios-simulator.zip"
+
+      - name: Upload Capacitor iOS Simulator Player
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: capacitor-player-ios-simulator-ci
+          path: ${{ runner.temp }}/capacitor-player-ios-simulator.zip
           if-no-files-found: error
           retention-days: 7

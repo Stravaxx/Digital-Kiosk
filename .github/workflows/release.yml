@@ -107,6 +107,10 @@ jobs:
       - name: Build standalone Player
         run: npm run player:build
 
+      - name: Build Capacitor Player web assets
+        working-directory: clients/player
+        run: pnpm run build
+
       - name: Resolve release metadata
         id: meta
         shell: bash
@@ -435,11 +439,11 @@ jobs:
           channel: stable
           flutter-version: 3.44.8
 
-      - name: Flutter pub get
-        run: flutter pub get
-
       - name: Disable Swift Package Manager
         run: flutter config --no-enable-swift-package-manager
+
+      - name: Flutter pub get
+        run: flutter pub get
 
       - name: Build unsigned iOS apps and IPA
         run: |
@@ -454,7 +458,111 @@ jobs:
           if-no-files-found: error
 
       - name: Build unsigned macOS application
-        run: CODE_SIGNING_ALLOWED=NO flutter build macos --release
+        run: |
+          flutter build macos --release --config-only
+          xcodebuild \
+            -workspace macos/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/flutter-manager-macos" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+  build-capacitor-player-android:
+    runs-on: ubuntu-latest
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: clients/player/pnpm-lock.yaml
+
+      - name: Setup Java
+        uses: actions/setup-java@dded0888837ed1f317902acab8b2f3c1f86d3e2 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Player dependencies
+        working-directory: clients/player
+        run: pnpm install --frozen-lockfile
+
+      - name: Build unsigned Capacitor Android APK
+        working-directory: clients/player
+        run: |
+          pnpm run build
+          pnpm cap sync android
+          cd android
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Upload Capacitor Android APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: capacitor-player-android
+          path: clients/player/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+  build-capacitor-player-ios:
+    runs-on: macos-latest
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: clients/player/pnpm-lock.yaml
+
+      - name: Install Player dependencies
+        working-directory: clients/player
+        run: pnpm install --frozen-lockfile
+
+      - name: Build unsigned Capacitor iOS Simulator Player
+        working-directory: clients/player
+        run: |
+          pnpm run build
+          pnpm cap sync ios
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/capacitor-player-ios" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/capacitor-player-ios/Build/Products/Release-iphonesimulator/App.app" \
+            "$RUNNER_TEMP/capacitor-player-ios-simulator.zip"
+
+      - name: Upload Capacitor iOS Simulator Player
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: capacitor-player-ios-simulator
+          path: ${{ runner.temp }}/capacitor-player-ios-simulator.zip
+          if-no-files-found: error
 
   publish-release:
     runs-on: ubuntu-latest
@@ -468,6 +576,8 @@ jobs:
       - build-flutter-linux
       - build-flutter-windows
       - build-flutter-apple
+      - build-capacitor-player-android
+      - build-capacitor-player-ios
     if: needs.prepare.outputs.should_release == 'true'
 
     steps:

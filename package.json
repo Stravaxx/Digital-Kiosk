@@ -6,7 +6,7 @@
   "description": "Digital Kiosk is a platform for managing and deploying digital signage content across multiple devices.",
   "homepage": "https://digital-kiosk.datacores.org",
   "author": "Stravaxx",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-or-later",
   "main": "clients/Manager/main.cjs",
   "scripts": {
     "api": "tsx server/index.ts",
@@ -26,7 +26,7 @@
     "docs:build": "node scripts/build-docs.cjs",
     "docs:dev": "vitepress dev docs",
     "docs:preview": "vitepress preview docs",
-    "electron:bundle": "node scripts/prepare-electron-bundle.cjs",
+    "electron:bundle": "patch-package --error-on-fail && node scripts/prepare-electron-bundle.cjs",
     "electron:renderer:build": "npm --prefix clients/Manager run build",
     "i18n:validate": "tsx scripts/validate-locales.ts",
     "package:admin:linux": "npm run build && npm run electron:renderer:build && npm run electron:bundle && electron-builder --config electron-builder.admin.json --linux AppImage deb --publish never",
