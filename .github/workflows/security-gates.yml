@@ -121,6 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/dk-zap-data" "$RUNNER_TEMP/zap"
+          chmod 777 "$RUNNER_TEMP/zap"
           npm_config_nodedir="$NODE_GYP_NODEDIR" npm ci --legacy-peer-deps
           NODE_ENV=development \
             HOST=127.0.0.1 \
@@ -146,8 +147,6 @@ jobs:
 
           docker run --network host --rm \
             --volume "$RUNNER_TEMP/zap:/zap/wrk:rw" \
-            --user "$(id -u):$(id -g)" \
-            --env HOME=/zap/wrk \
             ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py \
               --autooff \
