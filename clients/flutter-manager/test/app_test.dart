@@ -49,7 +49,7 @@ void main() {
     expect(find.text('Ajouter votre serveur'), findsOneWidget);
     expect(
       find.text(
-        'HTTPS et le port 4173 sont utilisés par défaut. Android exige HTTPS; sur ordinateur, HTTP est limité aux serveurs locaux après confirmation.',
+        'HTTPS et le port 4173 sont utilisés par défaut. Une connexion HTTPS valide est obligatoire sur toutes les plateformes pour protéger les identifiants.',
       ),
       findsOneWidget,
     );
@@ -64,7 +64,6 @@ void main() {
         DigitalKioskManagerApp(
           session: MobileSession(
             vault: MemoryCredentialVault(),
-            requiresHttps: true,
             client: MockClient((_) async {
               requestCount++;
               return http.Response('{"ok":true}', 200);
@@ -82,7 +81,7 @@ void main() {
 
       expect(
         find.text(
-          'HTTP est limité aux adresses locales ou privées sur ordinateur; Android exige HTTPS.',
+          'HTTPS est obligatoire pour protéger les identifiants en transit.',
         ),
         findsOneWidget,
       );
@@ -92,7 +91,7 @@ void main() {
     });
   });
 
-  testWidgets('asks for confirmation before contacting an HTTP server',
+  testWidgets('blocks HTTP on desktop without sending a request',
       (tester) async {
     await _withTargetPlatform(TargetPlatform.linux, () async {
       var requestCount = 0;
@@ -100,7 +99,6 @@ void main() {
         DigitalKioskManagerApp(
           session: MobileSession(
             vault: MemoryCredentialVault(),
-            requiresHttps: false,
             client: MockClient((_) async {
               requestCount++;
               return http.Response('{"ok":true}', 200);
@@ -117,13 +115,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.textContaining('HTTP n’est pas chiffré'),
+        find.text(
+            'HTTPS est obligatoire pour protéger les identifiants en transit.'),
         findsOneWidget,
       );
-      expect(requestCount, 0);
-
-      await tester.tap(find.text('Annuler'));
-      await tester.pumpAndSettle();
       expect(requestCount, 0);
       expect(tester.takeException(), isNull);
     });

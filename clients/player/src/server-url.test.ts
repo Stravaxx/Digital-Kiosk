@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   isLocalPlayerServerUrl,
   normalizePlayerServerUrl,
+  requireSecurePlayerServerUrl,
 } from "./server-url"
 
 describe("Player server URL", () => {
@@ -37,5 +38,14 @@ describe("Player server URL", () => {
     expect(isLocalPlayerServerUrl("https://192.168.1.40:443")).toBe(true)
     expect(isLocalPlayerServerUrl("https://public.example.com")).toBe(false)
     expect(isLocalPlayerServerUrl("https://127.0.0.1:4173")).toBe(false)
+  })
+
+  it("requires HTTPS before connecting to a Player server", () => {
+    expect(() =>
+      requireSecurePlayerServerUrl("http://192.168.1.40:4173"),
+    ).toThrow("HTTPS est obligatoire")
+    expect(() =>
+      requireSecurePlayerServerUrl("https://kiosk.example.com"),
+    ).not.toThrow()
   })
 })

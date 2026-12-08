@@ -5,6 +5,7 @@ import {
   selectNativeDiscoveredServers,
   type NativeDiscoveredServer,
 } from "./native-server-discovery"
+import { requireSecurePlayerServerUrl } from "./server-url"
 
 type NativeTicket = PairingTicket & {
   nonce: string
@@ -353,6 +354,7 @@ async function central<T>(
     throw Object.assign(new Error("Serveur central non configuré."), {
       status: 409,
     })
+  requireSecurePlayerServerUrl(targetServerUrl)
   const token = authenticated ? await decryptToken(state) : null
   let response
   try {
@@ -564,10 +566,7 @@ export const isCapacitorPlayer = () => Capacitor.isNativePlatform()
 async function discoverLanServer(state: NativeState) {
   try {
     const { services } = await lanDiscovery.discover()
-    const discovery = selectNativeDiscoveredServers(
-      services ?? [],
-      Capacitor.getPlatform() === "android",
-    )
+    const discovery = selectNativeDiscoveredServers(services ?? [])
     applyNativeDiscoveredServers(
       state,
       discovery.servers,
@@ -753,8 +752,12 @@ export async function getCapacitorRuntime() {
 
 export async function getCapacitorMediaAsset(assetId: string): Promise<Blob> {
   const state = await getState()
+  if (!state.serverUrl) {
+    throw Object.assign(new Error("Player non associé."), { status: 401 })
+  }
+  requireSecurePlayerServerUrl(state.serverUrl)
   const token = await decryptToken(state)
-  if (!token || !state.serverUrl) {
+  if (!token) {
     throw Object.assign(new Error("Player non associé."), { status: 401 })
   }
   const response = await CapacitorHttp.request({

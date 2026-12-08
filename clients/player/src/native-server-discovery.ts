@@ -27,7 +27,6 @@ const uuidPattern =
 
 export function selectNativeDiscoveredServers(
   services: NativeDiscoveryService[],
-  requireSecureTransport: boolean,
 ) {
   const candidates = new Map<string, NativeDiscoveredServer>()
   let secureTransportRequired = false
@@ -42,16 +41,14 @@ export function selectNativeDiscoveredServers(
     if (new URL(serverUrl).protocol !== "http:" || !isLocalPlayerServerUrl(serverUrl))
       continue
 
-    if (requireSecureTransport) {
-      try {
-        const secureUrl = normalizePlayerServerUrl(service.secureOrigin || "")
-        if (new URL(secureUrl).protocol !== "https:")
-          throw new Error("A valid HTTPS endpoint is required.")
-        serverUrl = secureUrl
-      } catch {
-        secureTransportRequired = true
-        continue
-      }
+    try {
+      const secureUrl = normalizePlayerServerUrl(service.secureOrigin || "")
+      if (new URL(secureUrl).protocol !== "https:")
+        throw new Error("A valid HTTPS endpoint is required.")
+      serverUrl = secureUrl
+    } catch {
+      secureTransportRequired = true
+      continue
     }
     candidates.set(service.instanceId, {
       instanceId: service.instanceId,

@@ -195,7 +195,6 @@ enum CompanionMessage {
   invalidServerResponse,
   requestFailed,
   serverUrlRequired,
-  insecureHttpConsentRequired,
   insecureHttpHostNotAllowed,
   sessionExpired,
   approvalRefused,
@@ -218,7 +217,6 @@ enum MobileErrorCode {
   invalidServerResponse,
   requestFailed,
   serverUrlRequired,
-  insecureHttpConsentRequired,
   insecureHttpHostNotAllowed,
   sessionExpired,
   approvalRefused,
@@ -281,8 +279,8 @@ const _messages = <CompanionMessage, _LocalizedText>{
     en: 'Server IP address or hostname',
   ),
   CompanionMessage.defaultProtocolHelp: (
-    fr: 'HTTPS et le port 4173 sont utilisés par défaut. Android exige HTTPS; sur ordinateur, HTTP est limité aux serveurs locaux après confirmation.',
-    en: 'HTTPS and port 4173 are used by default. Android requires HTTPS; desktop HTTP is limited to local servers after confirmation.',
+    fr: 'HTTPS et le port 4173 sont utilisés par défaut. Une connexion HTTPS valide est obligatoire sur toutes les plateformes pour protéger les identifiants.',
+    en: 'HTTPS and port 4173 are used by default. A valid HTTPS connection is required on every platform to protect credentials.',
   ),
   CompanionMessage.continueAction: (fr: 'Continuer', en: 'Continue'),
   CompanionMessage.permissionsNotice: (
@@ -713,8 +711,8 @@ const _messages = <CompanionMessage, _LocalizedText>{
     en: 'Approve this request in your instance’s admin panel. The polling code remains in secure storage.',
   ),
   CompanionMessage.serverUrlSecurityNotice: (
-    fr: 'HTTP n’est pas chiffré et n’est accepté que sur ordinateur pour une adresse locale ou privée. Android exige HTTPS; confirmez uniquement si vous faites confiance au réseau.',
-    en: 'HTTP is unencrypted and only accepted on desktop for local or private addresses. Android requires HTTPS; confirm only if you trust the network.',
+    fr: 'HTTP n’est pas chiffré et ne peut pas protéger les identifiants. Configurez un point d’accès HTTPS valide avant de vous connecter.',
+    en: 'HTTP is unencrypted and cannot protect credentials. Configure a valid HTTPS endpoint before connecting.',
   ),
   CompanionMessage.waitingApproval: (
     fr: 'En attente d’approbation. Cette fenêtre se met à jour automatiquement.',
@@ -756,13 +754,9 @@ const _messages = <CompanionMessage, _LocalizedText>{
     fr: 'Saisissez une URL de serveur valide.',
     en: 'Enter a valid server URL.',
   ),
-  CompanionMessage.insecureHttpConsentRequired: (
-    fr: 'La connexion HTTP est bloquée tant que vous n’avez pas confirmé que ce réseau est de confiance.',
-    en: 'HTTP is blocked until you confirm that this is a trusted network.',
-  ),
   CompanionMessage.insecureHttpHostNotAllowed: (
-    fr: 'HTTP est limité aux adresses locales ou privées sur ordinateur; Android exige HTTPS.',
-    en: 'HTTP is limited to local or private addresses on desktop; Android requires HTTPS.',
+    fr: 'HTTPS est obligatoire pour protéger les identifiants en transit.',
+    en: 'HTTPS is required to protect credentials in transit.',
   ),
   CompanionMessage.incompleteApproval: (
     fr: 'Le serveur a renvoyé une demande incomplète.',
@@ -857,8 +851,6 @@ String companionErrorText(
       CompanionMessage.invalidServerResponse,
     MobileErrorCode.requestFailed => CompanionMessage.requestFailed,
     MobileErrorCode.serverUrlRequired => CompanionMessage.serverUrlRequired,
-    MobileErrorCode.insecureHttpConsentRequired =>
-      CompanionMessage.insecureHttpConsentRequired,
     MobileErrorCode.insecureHttpHostNotAllowed =>
       CompanionMessage.insecureHttpHostNotAllowed,
     MobileErrorCode.sessionExpired => CompanionMessage.sessionExpired,

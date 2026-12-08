@@ -16,6 +16,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises"
 import { networkInterfaces, platform, hostname } from "node:os"
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import {
+  assertSecureServerUrl,
   applyDiscoveredServer,
   getPairingTargets,
   initializePairingTickets,
@@ -195,9 +196,11 @@ async function central(
     throw Object.assign(new Error("Serveur central non configuré."), {
       status: 409,
     })
+  assertSecureServerUrl(serverUrl)
   const token = authenticated && state.token ? await decrypt(state.token) : null
   const response = await fetch(`${serverUrl}${path}`, {
     ...options,
+    redirect: "error",
     headers: {
       Accept: "application/json",
       ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -677,10 +680,14 @@ async function proxyMedia(assetId, response, headers = {}) {
     reply(response, 401, { error: { message: "Player non associé." } }, headers)
     return
   }
+  assertSecureServerUrl(state.serverUrl)
   const token = await decrypt(state.token)
   const upstream = await fetch(
     `${state.serverUrl.replace(/\/+$/, "")}/api/assets/${assetId}/blob`,
-    { headers: { Accept: "*/*", Authorization: `Device ${token}` } },
+    {
+      redirect: "error",
+      headers: { Accept: "*/*", Authorization: `Device ${token}` },
+    },
   )
   if (!upstream.ok) {
     const body = await upstream.json().catch(() => null)

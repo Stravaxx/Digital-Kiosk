@@ -58,11 +58,9 @@ class MobileSession extends ChangeNotifier {
     CredentialVault? vault,
     http.Client? client,
     String? profileId,
-    bool? requiresHttps,
   })  : _vault = vault ?? PlatformCredentialVault(),
         _client = client ?? http.Client(),
-        _profileId = profileId,
-        _requiresHttps = requiresHttps ?? Platform.isAndroid;
+        _profileId = profileId;
 
   static const _legacyServerUrlKey = 'server_url';
   static const _legacyAllowInsecureHttpKey = 'mobile.allow-insecure-http';
@@ -76,14 +74,12 @@ class MobileSession extends ChangeNotifier {
   final CredentialVault _vault;
   final http.Client _client;
   final String? _profileId;
-  final bool _requiresHttps;
   String? _serverUrl;
   String? _accessToken;
   String? _pendingRequestId;
   String? _pendingPollToken;
   Uri? _approvalUri;
   bool _busy = false;
-  bool _allowInsecureHttp = false;
   String? _connectionError;
   MobileErrorCode? _connectionErrorCode;
   MobileErrorCode? _logoutWarningCode;
@@ -95,9 +91,6 @@ class MobileSession extends ChangeNotifier {
       _profileId == null ? 'mobile.' : 'mobile.profile.$_profileId.';
   String get _serverUrlKey =>
       _profileId == null ? _legacyServerUrlKey : '${_storagePrefix}server-url';
-  String get _allowInsecureHttpKey => _profileId == null
-      ? _legacyAllowInsecureHttpKey
-      : '${_storagePrefix}allow-insecure-http';
   String get _deviceIdKey =>
       _profileId == null ? _legacyDeviceIdKey : '${_storagePrefix}device-id';
   String get _accessTokenKey => _profileId == null
@@ -121,11 +114,7 @@ class MobileSession extends ChangeNotifier {
   bool get isConnected {
     final serverUrl = _serverUrl;
     if (_accessToken == null || serverUrl == null) return false;
-    final server = Uri.parse(serverUrl);
-    return server.scheme != 'http' ||
-        (!_requiresHttps &&
-            _allowInsecureHttp &&
-            _isLocalHttpHost(server.host));
+    return Uri.parse(serverUrl).scheme == 'https';
   }
 
   bool get isBusy => _busy;
@@ -177,7 +166,10 @@ class MobileSession extends ChangeNotifier {
     if (_serverUrl != storedServerUrl && _serverUrl != null) {
       await prefs.setString(_serverUrlKey, _serverUrl!);
     }
-    _allowInsecureHttp = prefs.getBool(_allowInsecureHttpKey) ?? false;
+    await prefs.remove(_legacyAllowInsecureHttpKey);
+    if (_profileId != null) {
+      await prefs.remove('${_storagePrefix}allow-insecure-http');
+    }
     _accountName = prefs.getString(_accountNameKey);
     _instanceId = prefs.getString(_instanceIdKey);
     _instanceName = prefs.getString(_instanceNameKey);
@@ -193,12 +185,9 @@ class MobileSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setServerUrl(
-    String value, {
-    bool allowInsecureHttp = false,
-  }) async {
+  Future<void> setServerUrl(String value) async {
     final server = normalizeServerUrl(value);
-    _requireLocalHttpServer(Uri.parse(server));
+    _requireHttps(Uri.parse(server));
     final prefs = await SharedPreferences.getInstance();
     if (_serverUrl != server) {
       _accessToken = null;
@@ -212,9 +201,6 @@ class MobileSession extends ChangeNotifier {
       await prefs.remove(_instanceNameKey);
     }
     await prefs.setString(_serverUrlKey, server);
-    _allowInsecureHttp =
-        Uri.parse(server).scheme == 'http' && allowInsecureHttp;
-    await prefs.setBool(_allowInsecureHttpKey, _allowInsecureHttp);
     _serverUrl = server;
     final pendingRequestId = _pendingRequestId;
     if (pendingRequestId != null) {
@@ -225,25 +211,14 @@ class MobileSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> checkServer(
-    String value, {
-    bool? allowInsecureHttp,
-  }) async {
+  Future<void> checkServer(String value) async {
     final server = normalizeServerUrl(value);
-    _requireLocalHttpServer(Uri.parse(server));
-    final insecureHttpAllowed = allowInsecureHttp ?? _allowInsecureHttp;
-    if (Uri.parse(server).scheme == 'http' && !insecureHttpAllowed) {
-      throw const MobileApiException(
-        'HTTP is blocked until you confirm that this is a trusted network.',
-        code: MobileErrorCode.insecureHttpConsentRequired,
-      );
-    }
+    _requireHttps(Uri.parse(server));
     try {
       final health = await _request(
         'GET',
         server,
         '/api/health',
-        allowInsecureHttp: insecureHttpAllowed,
       );
       if (health['ok'] != true) {
         throw const MobileApiException(
@@ -295,49 +270,12 @@ class MobileSession extends ChangeNotifier {
         .toString();
   }
 
-  static bool _isLocalHttpHost(String host) {
-    final normalizedHost = host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
-    if (normalizedHost == 'localhost' ||
-        normalizedHost.endsWith('.localhost') ||
-        normalizedHost.endsWith('.local') ||
-        normalizedHost.endsWith('.internal')) {
-      return true;
-    }
-    final address = InternetAddress.tryParse(normalizedHost);
-    if (address == null) return false;
-    if (address.type == InternetAddressType.IPv4) {
-      final octets = address.rawAddress;
-      return octets[0] == 10 ||
-          octets[0] == 127 ||
-          (octets[0] == 169 && octets[1] == 254) ||
-          (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31) ||
-          (octets[0] == 192 && octets[1] == 168);
-    }
-    final bytes = address.rawAddress;
-    return address.isLoopback ||
-        address.isLinkLocal ||
-        (bytes[0] & 0xfe) == 0xfc;
-  }
-
-  void _requireLocalHttpServer(Uri uri) {
+  void _requireHttps(Uri uri) {
     if (uri.scheme != 'http') return;
-    if (_requiresHttps) {
-      throw const MobileApiException(
-        'Android requires HTTPS. Configure TLS on the server before connecting.',
-        code: MobileErrorCode.insecureHttpHostNotAllowed,
-      );
-    }
-    if (!_isLocalHttpHost(uri.host)) {
-      throw const MobileApiException(
-        'HTTP is supported only for local or private-network servers. Use HTTPS for public hosts.',
-        code: MobileErrorCode.insecureHttpHostNotAllowed,
-      );
-    }
-  }
-
-  static bool isLocalHttpServer(String value) {
-    final server = Uri.parse(normalizeServerUrl(value));
-    return server.scheme != 'http' || _isLocalHttpHost(server.host);
+    throw const MobileApiException(
+      'HTTPS est obligatoire pour protéger les identifiants en transit.',
+      code: MobileErrorCode.insecureHttpHostNotAllowed,
+    );
   }
 
   Future<Uri> requestApproval({
@@ -749,7 +687,10 @@ class MobileSession extends ChangeNotifier {
     final revokeError = await logout();
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_serverUrlKey);
-    await preferences.remove(_allowInsecureHttpKey);
+    await preferences.remove(_legacyAllowInsecureHttpKey);
+    if (_profileId != null) {
+      await preferences.remove('${_storagePrefix}allow-insecure-http');
+    }
     await preferences.remove(_accountNameKey);
     await preferences.remove(_instanceIdKey);
     await preferences.remove(_instanceNameKey);
@@ -840,19 +781,12 @@ class MobileSession extends ChangeNotifier {
     Map<String, String>? query,
     Map<String, String>? headers,
     Map<String, dynamic>? body,
-    bool? allowInsecureHttp,
     Set<int> acceptedStatusCodes = const {200},
   }) async {
     final safeServer = normalizeServerUrl(server);
     final uri =
         Uri.parse(safeServer).resolve(path).replace(queryParameters: query);
-    _requireLocalHttpServer(uri);
-    if (uri.scheme == 'http' && !(allowInsecureHttp ?? _allowInsecureHttp)) {
-      throw const MobileApiException(
-        'HTTP is blocked until you confirm that this is a trusted network.',
-        code: MobileErrorCode.insecureHttpConsentRequired,
-      );
-    }
+    _requireHttps(uri);
     final requestHeaders = <String, String>{
       if (body != null) 'Content-Type': 'application/json',
       ...?headers,

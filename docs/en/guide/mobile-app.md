@@ -30,14 +30,14 @@ artifact. The repository does not currently provide a Flutter web target.
 Windows Flutter builds with plugins may require the NTFS workaround described
 by `scripts/flutter-windows-workaround.ps1`.
 
-On the connection screen, enter the instance's full URL using `https://` or
-`http://`. Android requires HTTPS and blocks cleartext traffic natively. On
-macOS, Windows, and Linux, HTTP remains limited to local or private addresses;
-public servers require HTTPS. The app asks for explicit confirmation before
-the first HTTP exchange for each profile. Consent does not encrypt traffic.
-Changing a server URL clears credentials and enrollment requests associated
-with the old address. First connection and every mobile-session renewal require
-approval from a signed-in user on the instance.
+On the connection screen, enter the instance's full URL using `https://`.
+HTTP is rejected on every platform to prevent interception of credentials and
+pairing tickets. For local Player discovery, set `PUBLIC_ORIGIN` to a canonical
+HTTPS origin with a valid certificate; discovery advertises this secure origin
+separately from the local HTTP listener port. Changing a server URL clears
+credentials and enrollment requests associated with the old address. First
+connection and every mobile-session renewal require approval from a signed-in
+user on the instance.
 
 ## Navigation and features
 
@@ -107,8 +107,8 @@ platform secure storage, not ordinary preferences. Signing out attempts to
 revoke the credential at the server and removes it from local secure storage.
 
 Authenticated requests use the mobile credential and permissions granted by
-the instance. Mutations go through the V2 routes and authorization checks; do
-not expose an unencrypted HTTP server on a public network.
+the instance. All requests to the manager API require HTTPS; configure TLS or
+an HTTPS reverse proxy before connecting the app.
 
 ## Architecture
 

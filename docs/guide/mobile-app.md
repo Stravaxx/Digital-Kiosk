@@ -24,12 +24,12 @@ Les builds mobiles nécessitent les outils de plateforme correspondants
 contournements spécifiques aux plateformes sont décrits dans le
 [guide d’installation](./installation.md).
 
-Dans l’écran de connexion, saisir l’URL complète de l’instance, en `https://`
-ou en `http://`. Android exige HTTPS et bloque le trafic HTTP au niveau natif.
-Sur macOS, Windows et Linux, HTTP reste limité aux adresses locales ou privées;
-les serveurs publics nécessitent HTTPS. Une confirmation explicite est demandée
-avant le premier échange HTTP pour chaque profil. Le consentement ne chiffre pas
-le trafic. Changer l’URL du serveur efface les credentials et demandes
+Dans l’écran de connexion, saisir l’URL complète de l’instance en `https://`.
+HTTP est refusé sur toutes les plateformes afin d’empêcher l’interception des
+credentials et des tickets d’association. Pour la découverte locale du Player,
+configurer `PUBLIC_ORIGIN` avec une origine HTTPS canonique et un certificat
+valide; cette origine sécurisée est annoncée séparément du port local HTTP.
+Changer l’URL du serveur efface les credentials et demandes
 d’association liés à l’ancienne adresse. La première connexion et chaque
 renouvellement de session mobile passent par l’approbation demandée à un
 utilisateur connecté sur l’instance.
@@ -109,9 +109,9 @@ pas dans les préférences ordinaires. La déconnexion tente de révoquer le
 credential auprès du serveur et le retire du stockage local.
 
 Les appels authentifiés utilisent le credential mobile et les permissions
-accordées par l’instance. Les mutations passent par les routes et contrôles
-d’autorisation V2 ; ne pas exposer un serveur HTTP non chiffré sur un réseau
-public.
+accordées par l’instance. Toutes les requêtes vers l’API du gestionnaire
+nécessitent HTTPS ; configurer TLS ou un reverse proxy HTTPS avant de connecter
+l’application.
 
 ## Architecture
 

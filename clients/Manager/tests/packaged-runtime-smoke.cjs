@@ -187,6 +187,15 @@ function waitForChildExit(child, timeoutMs) {
 }
 
 async function clickButton(manager, label) {
+  await waitFor(
+    () =>
+      manager.evaluate(`(() => {
+        const button = [...document.querySelectorAll("button")]
+          .find((element) => element.innerText.trim() === ${JSON.stringify(label)})
+        return Boolean(button && !button.disabled)
+      })()`),
+    `the "${label}" control to become enabled`,
+  )
   const clicked = await manager.evaluate(`(() => {
     const button = [...document.querySelectorAll("button")]
       .find((element) => element.innerText.trim() === ${JSON.stringify(label)})

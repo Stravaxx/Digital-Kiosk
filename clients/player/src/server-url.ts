@@ -70,3 +70,11 @@ export function normalizePlayerServerUrl(value: string) {
 
   return url.origin
 }
+
+export function requireSecurePlayerServerUrl(value: string) {
+  if (new URL(value).protocol !== "https:")
+    throw Object.assign(
+      new Error("HTTPS est obligatoire pour communiquer avec le serveur."),
+      { status: 426 },
+    )
+}

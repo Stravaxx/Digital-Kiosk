@@ -36,47 +36,6 @@ String _companionDeviceType(BuildContext context) {
   }
 }
 
-Future<bool?> _confirmInsecureHttp(BuildContext context, String value) async {
-  final server = MobileSession.normalizeServerUrl(value);
-  if (Uri.parse(server).scheme != 'http') return null;
-  if (defaultTargetPlatform == TargetPlatform.android) {
-    throw const MobileApiException(
-      'Android requires HTTPS. Configure TLS on the server before connecting.',
-      code: MobileErrorCode.insecureHttpHostNotAllowed,
-    );
-  }
-  if (!MobileSession.isLocalHttpServer(value)) {
-    throw const MobileApiException(
-      'HTTP is supported only for local or private-network servers. Use HTTPS for public hosts.',
-      code: MobileErrorCode.insecureHttpHostNotAllowed,
-    );
-  }
-  return await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(
-            companionText(context, CompanionMessage.secureConnection),
-          ),
-          content: Text(
-            companionText(context, CompanionMessage.serverUrlSecurityNotice),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(companionText(context, CompanionMessage.cancel)),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(
-                companionText(context, CompanionMessage.continueAction),
-              ),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-}
-
 const _brandBlue = Color(0xFF2864DC);
 const _accentColors = <(String, Color)>[
   ('blue', Color(0xFF2864DC)),
@@ -616,17 +575,8 @@ class _WelcomePageState extends State<_WelcomePage> {
     final deviceType = _companionDeviceType(context);
     setState(() => _error = null);
     try {
-      final allowInsecureHttp =
-          await _confirmInsecureHttp(context, _server.text);
-      if (allowInsecureHttp == false) return;
-      await widget.session.checkServer(
-        _server.text,
-        allowInsecureHttp: allowInsecureHttp ?? false,
-      );
-      await widget.session.setServerUrl(
-        _server.text,
-        allowInsecureHttp: allowInsecureHttp ?? false,
-      );
+      await widget.session.checkServer(_server.text);
+      await widget.session.setServerUrl(_server.text);
       if (widget.session.isConnected) return;
       if (widget.session.isWaitingForApproval) {
         await _reopenApproval();
@@ -2770,8 +2720,8 @@ class _NewsPageState extends State<NewsPage> {
           isEditing: true,
           title: data['title'] as String,
           message: data['message'] as String,
-          startsAt: DateTime.tryParse(data['startsAt']?.toString() ?? '') ??
-              now,
+          startsAt:
+              DateTime.tryParse(data['startsAt']?.toString() ?? '') ?? now,
           endsAt: DateTime.tryParse(data['endsAt']?.toString() ?? '') ??
               now.add(const Duration(hours: 2)),
           appearance: savedAppearance is String &&
@@ -3238,46 +3188,46 @@ class _NewsEditorDialogState extends State<_NewsEditorDialog> {
                   initialValue: _appearance,
                   decoration: InputDecoration(
                     labelText: companionText(
-                        context,
-                        CompanionMessage.newsAppearance,
+                      context,
+                      CompanionMessage.newsAppearance,
                     ),
                   ),
                   items: [
                     DropdownMenuItem(
-                        value: 'default',
-                        child: Text(
-                          companionText(
-                            context,
-                            CompanionMessage.newsAppearanceDefault,
-                          ),
+                      value: 'default',
+                      child: Text(
+                        companionText(
+                          context,
+                          CompanionMessage.newsAppearanceDefault,
                         ),
+                      ),
                     ),
                     DropdownMenuItem(
-                        value: 'warning',
-                        child: Text(
-                          companionText(
-                            context,
-                            CompanionMessage.newsAppearanceWarning,
-                          ),
+                      value: 'warning',
+                      child: Text(
+                        companionText(
+                          context,
+                          CompanionMessage.newsAppearanceWarning,
                         ),
+                      ),
                     ),
                     DropdownMenuItem(
-                        value: 'alert',
-                        child: Text(
-                          companionText(
-                            context,
-                            CompanionMessage.newsAppearanceAlert,
-                          ),
+                      value: 'alert',
+                      child: Text(
+                        companionText(
+                          context,
+                          CompanionMessage.newsAppearanceAlert,
                         ),
+                      ),
                     ),
                     DropdownMenuItem(
-                        value: 'none',
-                        child: Text(
-                          companionText(
-                            context,
-                            CompanionMessage.newsAppearanceNone,
-                          ),
+                      value: 'none',
+                      child: Text(
+                        companionText(
+                          context,
+                          CompanionMessage.newsAppearanceNone,
                         ),
+                      ),
                     ),
                   ],
                   onChanged: (value) {
@@ -4199,13 +4149,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
       _error = null;
     });
     try {
-      final allowInsecureHttp =
-          await _confirmInsecureHttp(context, _server.text);
-      if (allowInsecureHttp == false) return;
-      await widget.session.setServerUrl(
-        _server.text,
-        allowInsecureHttp: allowInsecureHttp ?? false,
-      );
+      await widget.session.setServerUrl(_server.text);
       final uri = await widget.session.requestApproval(
         deviceName: 'DK Client',
         platform: defaultTargetPlatform.name,

@@ -12,7 +12,7 @@ Player runtime requests use `Authorization: Device <device-token>`, not the admi
 
 The Player discovers central servers on the local network with DNS-SD/mDNS (`_digital-kiosk._tcp`). It retries without asking for a URL when no server is available. When multiple instances are visible, it does not select one arbitrarily: pairing requests are sent to every reachable server and each ticket is polled. In `player:dev`, the configured local server is added to the targets as well. Pairing completes with the first server that approves the device. Approve the device on only one server to avoid creating duplicate screens. If every request is rejected, **Retry** creates fresh tickets. New-device approval remains exclusively in the administration experience.
 
-Native discovery is implemented for Android and iOS. The DNS-SD record advertises the actual HTTP listener port and, when `PUBLIC_ORIGIN` is a usable canonical HTTPS origin, publishes that origin separately. Android retains the HTTPS-only transport requirement and uses that HTTPS origin with a trusted certificate; without one it remains unconfigured. It does not attempt TLS against the `.local` service hostname. iOS can use the local HTTP service and requires Apple's local-network permission on first access.
+Native discovery is implemented for Android and iOS. The DNS-SD record advertises the actual HTTP listener port and, when `PUBLIC_ORIGIN` is a usable canonical HTTPS origin, publishes that origin separately. Both platforms use only the HTTPS origin with a trusted certificate; without one, the server remains unavailable to the Player. The client never sends tickets or tokens to the HTTP service or `.local` hostname. iOS requires Apple's local-network permission on first access.
 
 ## Pairing flow
 
@@ -24,7 +24,7 @@ Native discovery is implemented for Android and iOS. The DNS-SD record advertise
 
 Approval and pending-request routes require an authenticated administrator with screen-write permission. Pair initialization and claim are rate-limited. The PIN and nonce are stored as hashes; claim requires a signature from the key registered at initialization. Requests expire after five minutes, and invalid claims are limited. Use HTTPS for servers reachable over untrusted networks.
 
-Safari can also display the offline pairing QR on an HTTP origin within a local network. This does not change the HTTPS requirement for production OIDC; use HTTPS outside a trusted network.
+Safari can display an offline pairing QR on a local HTTP origin, but authenticated Player and manager requests require HTTPS. Configure TLS or an HTTPS reverse proxy and set `PUBLIC_ORIGIN` to that origin.
 
 ## Playback and current limits
 

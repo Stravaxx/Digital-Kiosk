@@ -67,7 +67,7 @@ void main() {
     });
 
     SharedPreferences.setMockInitialValues({
-      'server_url': 'http://192.168.1.40',
+      'server_url': 'https://kiosk.example.com',
       'mobile.allow-insecure-http': true,
     });
     final vault = MemoryCredentialVault()
@@ -258,7 +258,7 @@ void main() {
     });
 
     SharedPreferences.setMockInitialValues({
-      'server_url': 'http://192.168.1.40',
+      'server_url': 'https://kiosk.example.com',
       'mobile.allow-insecure-http': true,
     });
     final session = MobileSession(
@@ -300,7 +300,7 @@ void main() {
       ..platformDispatcher.localeTestValue = const Locale('fr', 'FR')
       ..platformDispatcher.localesTestValue = const [Locale('fr', 'FR')];
     SharedPreferences.setMockInitialValues({
-      'server_url': 'http://192.168.1.40',
+      'server_url': 'https://kiosk.example.com',
       'mobile.allow-insecure-http': true,
     });
     final vault = MemoryCredentialVault()
@@ -368,7 +368,7 @@ void main() {
       ..platformDispatcher.localesTestValue = const [Locale('fr', 'FR')];
     addTearDown(() => pendingPairingIntent.value = null);
     SharedPreferences.setMockInitialValues({
-      'server_url': 'http://192.168.1.40',
+      'server_url': 'https://kiosk.example.com',
       'mobile.allow-insecure-http': true,
     });
     final requests = <http.Request>[];
@@ -436,7 +436,7 @@ void main() {
       ..platformDispatcher.localesTestValue = const [Locale('en', 'US')];
     addTearDown(() => pendingPairingIntent.value = null);
     SharedPreferences.setMockInitialValues({
-      'server_url': 'http://192.168.1.40',
+      'server_url': 'https://kiosk.example.com',
       'mobile.allow-insecure-http': true,
       'digital-kiosk-locale': 'en-US',
     });
@@ -505,7 +505,7 @@ void main() {
       ..platformDispatcher.localeTestValue = const Locale('fr', 'FR')
       ..platformDispatcher.localesTestValue = const [Locale('fr', 'FR')];
     SharedPreferences.setMockInitialValues({
-      'server_url': 'http://192.168.1.40',
+      'server_url': 'https://kiosk.example.com',
       'mobile.allow-insecure-http': true,
     });
     final session = MobileSession(
@@ -540,7 +540,7 @@ void main() {
       ..platformDispatcher.localeTestValue = const Locale('fr', 'FR')
       ..platformDispatcher.localesTestValue = const [Locale('fr', 'FR')];
     SharedPreferences.setMockInitialValues({
-      'server_url': 'http://192.168.1.40',
+      'server_url': 'https://kiosk.example.com',
       'mobile.allow-insecure-http': true,
     });
     final requests = <http.Request>[];

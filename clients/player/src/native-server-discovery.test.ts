@@ -11,12 +11,23 @@ describe("native Player server discovery", () => {
     const second = "f1b1f95b-6222-4e20-8c77-bc0c5e08f2c1"
     const discovery = selectNativeDiscoveredServers(
       [
-        { instanceId: first, url: "http://one.local:4173" },
-        { instanceId: first, url: "http://one.local:4173" },
-        { instanceId: second, url: "http://two.local:4173" },
+        {
+          instanceId: first,
+          url: "http://one.local:4173",
+          secureOrigin: "https://one.example.com",
+        },
+        {
+          instanceId: first,
+          url: "http://one.local:4173",
+          secureOrigin: "https://one.example.com",
+        },
+        {
+          instanceId: second,
+          url: "http://two.local:4173",
+          secureOrigin: "https://two.example.com",
+        },
         { instanceId: "invalid", url: "http://invalid.local:4173" },
       ],
-      false,
     )
     const state = {
       serverUrl: "",
@@ -31,8 +42,8 @@ describe("native Player server discovery", () => {
     applyNativeDiscoveredServers(state, discovery.servers)
 
     expect(discovery.servers).toEqual([
-      { instanceId: first, serverUrl: "http://one.local:4173" },
-      { instanceId: second, serverUrl: "http://two.local:4173" },
+      { instanceId: first, serverUrl: "https://one.example.com" },
+      { instanceId: second, serverUrl: "https://two.example.com" },
     ])
     expect(state.discovery).toBe("ambiguous")
   })
@@ -41,7 +52,7 @@ describe("native Player server discovery", () => {
     const activeId = "61b563b5-c768-4b24-8c48-72e49b4231c5"
     const otherId = "f1b1f95b-6222-4e20-8c77-bc0c5e08f2c1"
     const state = {
-      serverUrl: "http://one.local:4173",
+      serverUrl: "https://one.example.com",
       serverInstanceId: activeId,
       discovery: "found" as const,
       token: { ciphertext: [1, 2, 3] },
@@ -50,16 +61,16 @@ describe("native Player server discovery", () => {
     }
 
     applyNativeDiscoveredServers(state, [
-      { instanceId: activeId, serverUrl: "http://one.local:4173" },
-      { instanceId: otherId, serverUrl: "http://two.local:4173" },
+      { instanceId: activeId, serverUrl: "https://one.example.com" },
+      { instanceId: otherId, serverUrl: "https://two.example.com" },
     ])
 
-    expect(state.serverUrl).toBe("http://one.local:4173")
+    expect(state.serverUrl).toBe("https://one.example.com")
     expect(state.discovery).toBe("ambiguous")
     expect(state.token).toEqual({ ciphertext: [1, 2, 3] })
   })
 
-  it("uses each server HTTPS endpoint Android can validate", () => {
+  it("uses only advertised HTTPS endpoints and skips servers without one", () => {
     const first = "61b563b5-c768-4b24-8c48-72e49b4231c5"
     const second = "f1b1f95b-6222-4e20-8c77-bc0c5e08f2c1"
     const discovery = selectNativeDiscoveredServers(
@@ -71,7 +82,6 @@ describe("native Player server discovery", () => {
         },
         { instanceId: second, url: "http://two.local:4173" },
       ],
-      true,
     )
 
     expect(discovery.servers).toEqual([
@@ -82,7 +92,7 @@ describe("native Player server discovery", () => {
 
   it("clears a lost endpoint and restores the same instance without losing credentials", () => {
     const state = {
-      serverUrl: "http://kiosk.local:4173",
+      serverUrl: "https://kiosk.example.com",
       serverInstanceId: "61b563b5-c768-4b24-8c48-72e49b4231c5",
       discovery: "found" as const,
       token: { ciphertext: [1, 2, 3] },
@@ -97,16 +107,16 @@ describe("native Player server discovery", () => {
 
     applyNativeDiscoveryResult(state, "found", {
       instanceId: "61b563b5-c768-4b24-8c48-72e49b4231c5",
-      serverUrl: "http://kiosk.local:4173",
+      serverUrl: "https://kiosk.example.com",
     })
-    expect(state.serverUrl).toBe("http://kiosk.local:4173")
+    expect(state.serverUrl).toBe("https://kiosk.example.com")
     expect(state.discovery).toBe("found")
     expect(state.token).toEqual({ ciphertext: [1, 2, 3] })
     expect(state.ticket).toEqual({ pin: "12345678" })
     expect(state.snapshot).toEqual({ savedAt: "then" })
   })
 
-  it("requires secure transport on Android without reusing credentials for another instance", () => {
+  it("requires secure transport without reusing credentials for another instance", () => {
     const state = {
       serverUrl: "https://previous.example.com",
       serverInstanceId: "61b563b5-c768-4b24-8c48-72e49b4231c5",

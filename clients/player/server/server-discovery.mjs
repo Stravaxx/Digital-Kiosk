@@ -1,6 +1,24 @@
+import { isIP } from "node:net"
+
 const SERVICE_PROTOCOL = "digital-kiosk-central-v1"
 const UUID_PATTERN =
   /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
+
+export function assertSecureServerUrl(value) {
+  const url = new URL(value)
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "")
+  const octets = host.split(".").map(Number)
+  const loopback =
+    host === "localhost" ||
+    host === "::1" ||
+    (isIP(host) === 4 && octets[0] === 127)
+  if (url.protocol === "https:" || (url.protocol === "http:" && loopback))
+    return
+  throw Object.assign(
+    new Error("HTTPS is required except for loopback development endpoints."),
+    { status: 426 },
+  )
+}
 
 function serviceUrl(service) {
   const instanceId = service?.txt?.id
@@ -8,6 +26,7 @@ function serviceUrl(service) {
   const scheme = service?.txt?.scheme
   const host = String(service?.host || "").replace(/\.$/, "")
   const port = Number(service?.port)
+  const secureOrigin = String(service?.txt?.secureOrigin || "")
   if (
     typeof instanceId !== "string" ||
     !UUID_PATTERN.test(instanceId) ||
@@ -22,9 +41,22 @@ function serviceUrl(service) {
     return null
   }
   try {
-    const url = new URL(`${scheme}://${host}:${port}`)
-    if (url.username || url.password || url.pathname !== "/") return null
-    return { instanceId, serverUrl: url.origin }
+    const announcedUrl = new URL(`${scheme}://${host}:${port}`)
+    const secureUrl = new URL(secureOrigin)
+    if (
+      announcedUrl.username ||
+      announcedUrl.password ||
+      announcedUrl.pathname !== "/" ||
+      secureUrl.protocol !== "https:" ||
+      secureUrl.username ||
+      secureUrl.password ||
+      secureUrl.pathname !== "/" ||
+      secureUrl.search ||
+      secureUrl.hash
+    ) {
+      return null
+    }
+    return { instanceId, serverUrl: secureUrl.origin }
   } catch {
     return null
   }

@@ -74,10 +74,11 @@ void main() {
     session.dispose();
   });
 
-  test('requires explicit HTTP consent before sending a stored credential',
+  test('blocks HTTP credentials even when a legacy consent is stored',
       () async {
     SharedPreferences.setMockInitialValues({
       'server_url': 'http://192.168.1.40:4173',
+      'mobile.allow-insecure-http': true,
     });
     final requests = <http.Request>[];
     final vault = MemoryCredentialVault()
@@ -98,31 +99,21 @@ void main() {
         isA<MobileApiException>().having(
           (error) => error.code,
           'code',
-          MobileErrorCode.insecureHttpConsentRequired,
+          MobileErrorCode.insecureHttpHostNotAllowed,
         ),
       ),
     );
+    await expectLater(
+      session.checkServer('http://192.168.1.40:4173'),
+      throwsA(isA<MobileApiException>()),
+    );
     expect(requests, isEmpty);
-
-    await session.setServerUrl(
-      'http://192.168.1.40:4173',
-      allowInsecureHttp: true,
-    );
-    expect(session.isConnected, isTrue);
-    expect(await session.loadScreens(), isEmpty);
-    expect(requests.single.url.scheme, 'http');
-    expect(
-      requests.single.headers['Authorization'],
-      'Bearer manager-token',
-    );
-
     final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getBool('mobile.allow-insecure-http'), isTrue);
+    expect(preferences.get('mobile.allow-insecure-http'), isNull);
     session.dispose();
   });
 
-  test('Android requires HTTPS even for consented local HTTP profiles',
-      () async {
+  test('rejects selecting an HTTP server on every platform', () async {
     SharedPreferences.setMockInitialValues({
       'server_url': 'http://192.168.1.40:4173',
       'mobile.allow-insecure-http': true,
@@ -132,7 +123,6 @@ void main() {
       ..values['mobile.access-token'] = 'manager-token';
     final session = MobileSession(
       vault: vault,
-      requiresHttps: true,
       client: MockClient((request) async {
         requests.add(request);
         return http.Response('{"records":[]}', 200);
@@ -154,7 +144,6 @@ void main() {
     await expectLater(
       session.setServerUrl(
         'http://192.168.1.41:4173',
-        allowInsecureHttp: true,
       ),
       throwsA(isA<MobileApiException>()),
     );
@@ -172,8 +161,7 @@ void main() {
     final session = MobileSession(vault: vault);
     await session.restore();
 
-    await session.setServerUrl('http://192.168.1.41:4173',
-        allowInsecureHttp: true);
+    await session.setServerUrl('https://second.example.com:4173');
 
     expect(session.isConnected, isFalse);
     expect(vault.values.containsKey('mobile.access-token'), isFalse);
@@ -689,7 +677,7 @@ void main() {
     unavailable.dispose();
   });
 
-  test('checks explicitly configured HTTP servers', () async {
+  test('does not send even health checks over HTTP', () async {
     final requests = <http.Request>[];
     final session = MobileSession(
       vault: MemoryCredentialVault(),
@@ -699,18 +687,15 @@ void main() {
       }),
     );
 
-    await session.checkServer(
-      'http://192.168.1.40',
-      allowInsecureHttp: true,
+    await expectLater(
+      session.checkServer('http://192.168.1.40'),
+      throwsA(isA<MobileApiException>()),
     );
-
-    expect(requests, hasLength(1));
-    expect(
-        requests.single.url.toString(), 'http://192.168.1.40:4173/api/health');
+    expect(requests, isEmpty);
     session.dispose();
   });
 
-  test('restores HTTP credentials but requires renewed explicit consent',
+  test('restores HTTP credentials without considering the profile connected',
       () async {
     final vault = MemoryCredentialVault()
       ..values['mobile.access-token'] = 'mobile-token';
@@ -795,15 +780,14 @@ void main() {
     final session = MobileSession(vault: vault, client: client);
     await session.restore();
     await session.setServerUrl(
-      'http://192.168.1.40',
-      allowInsecureHttp: true,
+      'https://kiosk.example.com',
     );
     final approval = await session.requestApproval(
       deviceName: 'Field tablet',
       platform: 'android',
     );
 
-    expect(approval.scheme, 'http');
+    expect(approval.scheme, 'https');
     expect(approval.toString(),
         contains('/mobile/connect/enroll?requestId=request-1'));
     expect(await session.pollApproval(), isTrue);
@@ -815,7 +799,7 @@ void main() {
       containsPair('clientVersion', '2.0.0'),
     );
     expect(jsonDecode(requests.first.body)['osVersion'], isA<String>());
-    expect(requests.every((request) => request.url.scheme == 'http'), isTrue);
+    expect(requests.every((request) => request.url.scheme == 'https'), isTrue);
     expect(session.isConnected, isTrue);
     expect(vault.values['mobile.access-token'], 'mobile-access-secret');
     expect(vault.values.containsKey('mobile.pending-poll-token'), isFalse);
@@ -829,8 +813,7 @@ void main() {
         statusRequest.headers['X-Mobile-Poll-Token'], contains('poll-secret'));
 
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getKeys(),
-        containsAll(['server_url', 'device-id', 'mobile.allow-insecure-http']));
+    expect(prefs.getKeys(), containsAll(['server_url', 'device-id']));
     expect(prefs.getKeys(), isNot(contains('mobile.access-token')));
     expect(prefs.getKeys(), isNot(contains('mobile.pending-poll-token')));
     session.dispose();

@@ -17,7 +17,7 @@ void main() {
     vault.values['mobile.access-token'] = 'first-account-token';
 
     final second = await accounts.addProfile();
-    await second.session.setServerUrl('http://192.168.1.41');
+    await second.session.setServerUrl('https://second.example.com');
     vault.values['mobile.profile.${second.id}.access-token'] =
         'second-account-token';
 
@@ -33,7 +33,10 @@ void main() {
     expect(restored.profiles[0].session.serverUrl,
         'https://first.example.com:4173');
     expect(restored.profiles[0].session.accessToken, 'first-account-token');
-    expect(restored.profiles[1].session.serverUrl, 'http://192.168.1.41:4173');
+    expect(
+      restored.profiles[1].session.serverUrl,
+      'https://second.example.com:4173',
+    );
     expect(restored.profiles[1].session.accessToken, 'second-account-token');
     expect(restored.activeProfile?.id, second.id);
     restored.dispose();

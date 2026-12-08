@@ -12,7 +12,7 @@ Le player génère une identité durable composée d’un `deviceId`, d’un nom
 
 Le Player détecte les serveurs centraux du réseau local via DNS-SD/mDNS (`_digital-kiosk._tcp`). En l’absence de serveur, il réessaie sans demander d’URL. Si plusieurs instances sont détectées, il ne choisit pas arbitrairement une instance : lors de l’appairage, il envoie une demande à chaque serveur joignable et surveille chaque ticket. En mode `player:dev`, le serveur local configuré est aussi ajouté aux cibles. Le premier serveur qui approuve l’appareil termine l’appairage. N’approuvez l’appareil que sur un seul serveur pour éviter de créer plusieurs écrans. Si toutes les demandes sont refusées, **Réessayer** crée de nouveaux tickets. L’approbation reste exclusivement dans l’expérience d’administration.
 
-La découverte native est intégrée à Android et iOS. L’annonce DNS-SD expose le port HTTP réellement écouté et, si `PUBLIC_ORIGIN` est une origine HTTPS canonique utilisable, cette origine séparément. Android conserve l’exigence HTTPS : il utilise cette origine HTTPS (avec un certificat de confiance) et reste non configuré si elle est absente ; il ne tente pas TLS sur le nom `.local`. iOS peut utiliser le service HTTP local et requiert l’autorisation réseau local d’Apple au premier accès.
+La découverte native est intégrée à Android et iOS. L’annonce DNS-SD expose le port HTTP réellement écouté et, si `PUBLIC_ORIGIN` est une origine HTTPS canonique utilisable, cette origine séparément. Les deux plateformes n’utilisent que cette origine HTTPS avec un certificat de confiance; sans elle, le serveur reste indisponible pour le Player. Le client ne transmet aucun ticket ni token au service HTTP ou au nom `.local`. iOS requiert l’autorisation réseau local d’Apple au premier accès.
 
 ### API de pairing disponible
 
@@ -24,7 +24,7 @@ Le payload QR actuellement renvoyé utilise `digital-kiosk://pair` avec `pairing
 
 Le player web génère localement le QR avec l’URI `digital-kiosk://pair` et un fallback `/screens` sur l’origine serveur configurée. Le client Flutter dispose d’un scanner QR, d’une saisie PIN et d’un handler de lien configuré pour Android/iOS ; l’ouverture native redirige vers l’onglet Écrans et préremplit le ticket. Le fallback browser propose à la fois l’ouverture de l’application et l’approbation du même PIN dans le navigateur.
 
-Sur Safari, le QR de secours fonctionne aussi sur une origine HTTP du réseau local. Cela ne change pas l’exigence HTTPS d’OIDC en production ; utilisez HTTPS hors d’un réseau de confiance.
+Sur Safari, un QR de secours peut s’afficher sur une origine HTTP locale, mais les requêtes authentifiées du Player et du gestionnaire exigent HTTPS. Configurez TLS ou un reverse proxy HTTPS et définissez `PUBLIC_ORIGIN` sur cette origine.
 
 Le runner iOS simulateur a été compilé. Le build Android n’a pas pu être vérifié dans l’environnement courant, faute de SDK Android.
 

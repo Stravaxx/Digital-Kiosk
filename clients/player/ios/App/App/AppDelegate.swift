@@ -50,6 +50,7 @@ public class LanDiscoveryPlugin: CAPPlugin, CAPBridgedPlugin, NetServiceBrowserD
         }
         guard
             let instanceId = value("id"),
+            let secureOrigin = value("secureOrigin"),
             instanceId.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", options: [.regularExpression, .caseInsensitive]) != nil,
             value("protocol") == "digital-kiosk-central-v1",
             value("scheme") == "http"
@@ -61,7 +62,8 @@ public class LanDiscoveryPlugin: CAPPlugin, CAPBridgedPlugin, NetServiceBrowserD
         }
         let result: JSObject = [
             "instanceId": instanceId,
-            "url": "\(scheme)://\(host):\(sender.port)"
+            "url": "\(scheme)://\(host):\(sender.port)",
+            "secureOrigin": secureOrigin
         ]
         services[instanceId] = result
     }
