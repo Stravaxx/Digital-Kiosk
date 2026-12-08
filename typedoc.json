@@ -1,19 +1,15 @@
 {
   "entryPoints": [
-    "src-vite/services/**/*.ts",
-    "src-vite/shared/**/*.ts",
-    "src-vite/api/**/*.ts",
-    "src-vite/player/**/*.ts",
-    "src-vite/app/**/*.ts",
-    "src-vite/app/**/*.tsx"
+    "server/**/*.ts",
+    "packages/contracts/src/**/*.ts"
   ],
   "exclude": [
     "**/*.test.ts",
     "**/*.d.ts"
   ],
   "out": "docs-api",
-  "tsconfig": "tsconfig.json",
-  "name": "Digital Signage API",
+  "tsconfig": "tsconfig.server.json",
+  "name": "Digital Kiosk API",
   "readme": "none",
   "excludePrivate": true,
   "excludeProtected": true,

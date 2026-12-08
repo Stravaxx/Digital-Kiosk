@@ -1,6 +1,14 @@
 {
     "configurations": [
         {
+            "name": "Flutter: Manager (Debug)",
+            "type": "dart",
+            "request": "launch",
+            "program": "${workspaceFolder}/clients/flutter-manager/lib/main.dart",
+            "cwd": "${workspaceFolder}/clients/flutter-manager",
+            "flutterMode": "debug"
+        },
+        {
             "type": "cmake",
             "request": "launch",
             "name": "Debug portfile(s)",

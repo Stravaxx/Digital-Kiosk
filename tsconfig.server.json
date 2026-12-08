@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "server-dist",
+    "rootDir": ".",
+    "strict": true,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "sourceMap": true,
+    "declaration": false,
+    "noEmit": false,
+    "types": ["node"]
+  },
+  "include": ["server/**/*.ts", "packages/**/*.ts", "packages/**/*.js"],
+  "exclude": ["node_modules", "dist", "server-dist", "**/*.test.ts"]
+}

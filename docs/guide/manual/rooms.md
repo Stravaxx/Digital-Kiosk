@@ -1,22 +1,21 @@
-# Manuel utilisateur — Rooms
+# Salles
 
-## Objectif
+## Rôle
 
-Administrer les salles utilisées par les écrans et le calendrier.
+Créer les salles utilisées dans le calendrier et les vues d’affichage des événements.
 
-## Actions disponibles
+## Gérer les salles
 
-- créer/modifier/supprimer une salle,
-- définir nom, numéro, localisation,
-- associer une salle à un écran.
+La page **Salles** présente les salles dans un tableau. Créer une salle ou modifier son nom, son numéro, son emplacement et sa capacité depuis les contrôles de la page. Les numéros doivent rester uniques.
 
-## Recommandations
+Une salle référencée par un événement ne peut pas être supprimée. L’interface affiche une erreur et l’API refuse également la suppression. Retirer ou réaffecter d’abord les événements concernés.
 
-- standardiser les noms (ex: `Salle A-101`),
-- renseigner la localisation pour l’affichage door/board,
-- éviter les doublons de numéros.
+Le serveur ne configure pas de persistance historique dédiée aux salles. Les vues d’usage s’appuient sur les données de calendrier disponibles.
 
-## Erreurs fréquentes
+## Si une salle n’apparaît pas
 
-- **Salle non visible sur player**: vérifier affectation écran/layout.
-- **Conflit de libellé**: harmoniser naming dans toute l’organisation.
+Vérifier qu’elle a bien été enregistrée, que les filtres sont corrects et que l’écran/layout utilise un mode qui affiche les événements de salle. Les données du player ne sont pas forcément actualisées à la seconde.
+
+## Maintenance
+
+Sauvegarder la base avant toute migration ou opération de maintenance.

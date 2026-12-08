@@ -1,0 +1,156 @@
+{
+  "database": {
+    "backup": {
+      "command": "node",
+      "args": ["node_modules/tsx/dist/cli.mjs", "server/db/snapshot-cli.ts", "backup"]
+    },
+    "import-v1": {
+      "command": "node",
+      "args": ["node_modules/tsx/dist/cli.mjs", "server/db/import-v1.ts"]
+    },
+    "migrate": {
+      "command": "node",
+      "args": ["node_modules/tsx/dist/cli.mjs", "server/db/migrate-cli.ts"]
+    },
+    "restore": {
+      "command": "node",
+      "args": ["node_modules/tsx/dist/cli.mjs", "server/db/snapshot-cli.ts", "restore"]
+    },
+    "status": {
+      "command": "node",
+      "args": ["node_modules/tsx/dist/cli.mjs", "server/db/migrate-cli.ts", "status"]
+    }
+  },
+  "flutter": {
+    "build": {
+      "android": {
+        "apk": {
+          "command": "node",
+          "args": ["scripts/flutter-manager.cjs", "build", "apk", "--release"]
+        },
+        "appbundle": {
+          "command": "node",
+          "args": ["scripts/flutter-manager.cjs", "build", "appbundle", "--release"]
+        },
+        "apk-windows-workaround": {
+          "command": "powershell",
+          "args": ["-ExecutionPolicy", "Bypass", "-File", "scripts/flutter-windows-workaround.ps1", "-Mode", "build-apk"]
+        },
+        "appbundle-windows-workaround": {
+          "command": "powershell",
+          "args": ["-ExecutionPolicy", "Bypass", "-File", "scripts/flutter-windows-workaround.ps1", "-Mode", "build-appbundle"]
+        }
+      },
+      "ios": {
+        "device": {
+          "command": "node",
+          "args": ["scripts/flutter-manager.cjs", "build", "ios", "--release", "--no-codesign"]
+        },
+        "ipa": {
+          "command": "node",
+          "args": ["scripts/build-unsigned-ipa.cjs"]
+        },
+        "simulator": {
+          "command": "node",
+          "args": ["scripts/flutter-manager.cjs", "build", "ios", "--simulator", "--no-codesign"]
+        }
+      },
+      "linux": {
+        "command": "node",
+        "args": ["scripts/flutter-manager.cjs", "build", "linux", "--release"]
+      },
+      "macos": {
+        "command": "node",
+        "args": ["scripts/flutter-manager.cjs", "build", "macos", "--release"]
+      },
+      "windows-workaround": {
+        "command": "powershell",
+        "args": ["-ExecutionPolicy", "Bypass", "-File", "scripts/flutter-windows-workaround.ps1", "-Mode", "build-windows"]
+      }
+    },
+    "devices": {
+      "command": "node",
+      "args": ["scripts/flutter-manager.cjs", "devices"]
+    },
+    "run": {
+      "android": {
+        "command": "node",
+        "args": ["scripts/flutter-manager.cjs", "run", "-d", "android"]
+      },
+      "ios": {
+        "command": "node",
+        "args": ["scripts/flutter-manager.cjs", "run", "-d", "ios"]
+      },
+      "linux": {
+        "command": "node",
+        "args": ["scripts/flutter-manager.cjs", "run", "-d", "linux"]
+      },
+      "macos": {
+        "command": "node",
+        "args": ["scripts/flutter-manager.cjs", "run", "-d", "macos"]
+      },
+      "windows-workaround": {
+        "command": "powershell",
+        "args": ["-ExecutionPolicy", "Bypass", "-File", "scripts/flutter-windows-workaround.ps1", "-Mode", "run"]
+      }
+    }
+  },
+  "player": {
+    "capacitor": {
+      "build": {
+        "android": {
+          "debug": {
+            "command": "npm",
+            "args": ["--prefix", "clients/player", "run", "cap:build:android:debug"]
+          },
+          "release": {
+            "command": "npm",
+            "args": ["--prefix", "clients/player", "run", "cap:build:android:release"]
+          }
+        },
+        "ios": {
+          "device": {
+            "command": "npm",
+            "args": ["--prefix", "clients/player", "run", "cap:build:ios:device"]
+          },
+          "simulator": {
+            "command": "npm",
+            "args": ["--prefix", "clients/player", "run", "cap:build:ios:simulator"]
+          }
+        }
+      },
+      "open": {
+        "android": {
+          "command": "npm",
+          "args": ["--prefix", "clients/player", "run", "cap:open:android"]
+        },
+        "ios": {
+          "command": "npm",
+          "args": ["--prefix", "clients/player", "run", "cap:open:ios"]
+        }
+      },
+      "run": {
+        "android": {
+          "command": "npm",
+          "args": ["--prefix", "clients/player", "run", "cap:run:android"]
+        },
+        "ios": {
+          "command": "npm",
+          "args": ["--prefix", "clients/player", "run", "cap:run:ios"]
+        }
+      },
+      "sync": {
+        "command": "npm",
+        "args": ["--prefix", "clients/player", "run", "cap:sync"]
+      },
+      "sync-android": {
+        "command": "npm",
+        "args": ["--prefix", "clients/player", "run", "cap:sync:android"]
+      },
+      "sync-ios": {
+        "command": "npm",
+        "args": ["--prefix", "clients/player", "run", "cap:sync:ios"]
+      }
+    }
+  }
+}

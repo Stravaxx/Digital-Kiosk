@@ -1,0 +1,52 @@
+async function startPlayerWindow({
+  window,
+  config,
+  resolvePlayerUrl,
+  createFallbackPage,
+  installNavigationGuards,
+  openExternal,
+  reportOpenExternalError,
+  onError,
+}) {
+  const startupUrl = createFallbackPage(
+    "Démarrage de DK Player",
+    "Initialisation du lecteur…",
+  )
+  let navigationGuard
+
+  window.show()
+
+  try {
+    await window.loadURL(startupUrl)
+    if (window.isDestroyed()) return false
+
+    navigationGuard = installNavigationGuards(window, startupUrl, {
+      openExternal,
+      reportOpenExternalError,
+    })
+
+    const targetUrl = await resolvePlayerUrl(config)
+    if (window.isDestroyed()) return false
+
+    navigationGuard.setTrustedUrl(targetUrl)
+    if (config.launchFullscreen) window.setFullScreen(true)
+    await window.loadURL(targetUrl)
+    return true
+  } catch (error) {
+    onError(error)
+    if (window.isDestroyed()) return false
+
+    const message = error instanceof Error ? error.message : "Erreur inconnue."
+    const fallbackUrl = createFallbackPage("Player indisponible", message)
+    navigationGuard?.setTrustedUrl(fallbackUrl)
+    try {
+      await window.loadURL(fallbackUrl)
+    } catch (fallbackError) {
+      onError(fallbackError)
+    }
+    if (!window.isVisible()) window.show()
+    return false
+  }
+}
+
+module.exports = { startPlayerWindow }

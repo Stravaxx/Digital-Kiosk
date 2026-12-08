@@ -1,4 +1,6 @@
-# Addons recommandés (Roadmap d'amélioration)
+# Améliorations proposées (non livrées)
+
+Ce document est une liste d’idées, pas une description des fonctions disponibles. Vérifier le manuel utilisateur avant de s’appuyer sur l’un des éléments ci-dessous.
 
 Ce document propose des améliorations concrètes pour chaque composant du projet Digital Kiosk.
 
@@ -62,28 +64,20 @@ Ce document propose des améliorations concrètes pour chaque composant du proje
 - Support offline partiel: cache lecture + reprise en ligne.
 - Mode tablette compact pour exploitation terrain.
 
-## 5) Agent C++ / Runtime kiosks
-
-### Priorité haute
-
-- ACK de commandes signé avec horodatage et anti-replay.
-- Profil de redémarrage intelligent (éviter boucle reboot).
-- Diagnostic matériel (température, stockage, connectivité).
-
-## 6) Sécurité & conformité
+## 5) Sécurité & conformité
 
 - Politique CSP stricte sur iframe + whitelist dynamique signée.
 - Rotation et révocation de token player et API key.
 - Checklist hardening système (ports, services, permissions fichiers).
 - Sauvegardes chiffrées + procédure de restauration testée.
 
-## 7) CI/CD & Qualité
+## 6) CI/CD & Qualité
 
 - Pipeline CI unique: lint + tests + build web + build flutter + docs.
 - Vérification automatique des exemples API documentés (tests contractuels).
 - Publication docs versionnées (v1, v1.1, vNext).
 
-## 8) Plan de livraison conseillé
+## 7) Plan de livraison conseillé
 
 - Sprint 1: sécurité API + observabilité + i18n complète.
 - Sprint 2: commandes écrans robustes + historique + validations formulaires.

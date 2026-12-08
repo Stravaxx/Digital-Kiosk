@@ -1,0 +1,103 @@
+.platform-mark {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  flex: 0 0 auto;
+  color: currentColor;
+  fill: currentColor;
+  vertical-align: -0.15em;
+}
+
+.platform-mark--apple {
+  width: 0.9em;
+}
+
+.screen-platform,
+.screen-detail-platform {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.room-usage__sections {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1.25rem;
+  margin: 0 0 1rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+}
+
+.room-usage__sections legend {
+  padding: 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.room-usage__sections label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.room-usage__summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.8rem;
+  margin: 0 0 1rem;
+}
+
+.room-usage__summary > div {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--surface-raised);
+}
+
+.room-usage__summary dt {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.room-usage__summary dd {
+  margin: 0.35rem 0 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.room-usage__event-details {
+  margin-top: 0.4rem;
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+
+.room-usage__event-details summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.room-usage__event-details ul {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.6rem 0 0;
+  padding-left: 1rem;
+}
+
+.room-usage__event-details li {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.room-usage__event-status {
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .room-usage__sections {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}

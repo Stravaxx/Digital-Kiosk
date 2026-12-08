@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "auditDate": "2026-10-18",
+  "project": "Stravaxx/Digital-Kiosk",
+  "environment": {
+    "os": "macOS",
+    "node": "26.6.0",
+    "npm": "11.18.0",
+    "ciNodeTarget": "22"
+  },
+  "inventory": {
+    "openApiPathsObserved": 80,
+    "webExplicitRoutes": 6,
+    "webFallbackRoutes": 1,
+    "trackedSecretFilePatternsFound": 0
+  },
+  "tests": [
+    {
+      "name": "Vitest root",
+      "command": "npm test",
+      "status": "passed",
+      "filesPassed": 19,
+      "testsPassed": 125,
+      "testsFailed": 0,
+      "testsSkipped": 0
+    },
+    {
+      "name": "Electron",
+      "command": "npm run test:electron",
+      "status": "passed",
+      "testsPassed": 24,
+      "testsFailed": 0,
+      "testsSkipped": 0
+    },
+    {
+      "name": "Player backend",
+      "command": "npm run test:player:backend",
+      "status": "passed",
+      "testsPassed": 1,
+      "testsFailed": 0,
+      "testsSkipped": 0
+    },
+    {
+      "name": "Flutter analyze",
+      "command": "cd clients/flutter-manager && flutter analyze",
+      "status": "passed",
+      "issues": 0
+    },
+    {
+      "name": "Flutter tests",
+      "command": "cd clients/flutter-manager && flutter test",
+      "status": "passed",
+      "testsPassed": 27,
+      "testsFailed": 0,
+      "testsSkipped": 0
+    }
+  ],
+  "builds": [
+    {
+      "name": "TypeScript typecheck",
+      "command": "npm run typecheck",
+      "status": "passed"
+    },
+    {
+      "name": "Web and API",
+      "command": "npm run build",
+      "status": "passed"
+    },
+    {
+      "name": "Electron renderer",
+      "command": "npm run electron:renderer:build",
+      "status": "passed"
+    },
+    {
+      "name": "Player",
+      "command": "npm run player:build",
+      "status": "passed"
+    }
+  ],
+  "developmentSmoke": {
+    "status": "passed",
+    "apiHealth": 200,
+    "apiReadiness": {
+      "ready": true,
+      "database": true,
+      "storage": true
+    },
+    "playerHttp": 200,
+    "electronRendererHttp": 200,
+    "scope": "loopback development services only"
+  },
+  "dependencyAudits": [
+    {
+      "name": "npm root",
+      "command": "npm audit --audit-level=high",
+      "status": "thresholdPassed",
+      "moderate": 7,
+      "high": 0,
+      "critical": 0,
+      "remainingAdvisory": "GHSA-hp3w-g68c-fv3c",
+      "affectedRange": "<=1.1.3",
+      "cvssV31": 5.3,
+      "latestPublishedSprintfJsObserved": "1.1.3",
+      "latestPublishedElectronBuilderObserved": "26.15.3",
+      "latestPublishedAppBuilderLibObserved": "26.15.3",
+      "npmAuditFixDryRunChanges": 0,
+      "npmAuditForceDryRunChanges": 0
+    },
+    {
+      "name": "Player pnpm",
+      "command": "npm exec --yes --package=pnpm@9.15.9 -- pnpm --dir clients/player audit --audit-level high",
+      "status": "passed",
+      "knownVulnerabilitiesReported": 0
+    }
+  ],
+  "otherChecks": [
+    {
+      "name": "GitHub Actions YAML syntax",
+      "status": "passed",
+      "files": 2
+    },
+    {
+      "name": "git diff whitespace",
+      "status": "passed"
+    },
+    {
+      "name": "GitHub Actions execution",
+      "status": "notRun"
+    },
+    {
+      "name": "DAST, fuzzing, E2E browser, load and physical-device testing",
+      "status": "notRun"
+    },
+    {
+      "name": "Gitleaks, Trivy, Semgrep, OSV-Scanner",
+      "status": "unavailable"
+    }
+  ],
+  "nonBlockingWarningsObserved": [
+    "Node.js DEP0205 deprecation warning for module.register()",
+    "Player Vite configLoader native warning for __dirname",
+    "Temporary npm pnpm invocation allow-scripts warning for fsevents@2.3.3"
+  ],
+  "findings": [
+    {
+      "id": "DK-SEC-001",
+      "severity": "HIGH",
+      "status": "fixed",
+      "summary": "Production bootstrap no longer trusts loopback without the bootstrap secret."
+    },
+    {
+      "id": "DK-SEC-002",
+      "severity": "HIGH",
+      "status": "fixed",
+      "summary": "Electron navigation and bootstrap-secret IPC are restricted to approved origins and renderers."
+    },
+    {
+      "id": "DK-SEC-003",
+      "severity": "HIGH",
+      "status": "fixed",
+      "summary": "OIDC ID-token JWS signatures are verified against the issuer JWKS before claims are used."
+    },
+    {
+      "id": "DK-DEP-001",
+      "severity": "MODERATE",
+      "status": "open",
+      "summary": "sprintf-js GHSA remains in the Electron packaging dependency tree."
+    }
+  ],
+  "productionReadiness": "notCertified"
+}

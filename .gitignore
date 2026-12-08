@@ -1,8 +1,9 @@
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# Digital Signage Kiosk - Complete .gitignore
+# digital Kiosk - Complete .gitignore
 # Keep only production code, exclude generated/temp/sensitive files
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+.vscode/settings.json
 # ─── Logs & Debugging ─────────────────────────────────────────
 logs/
 *.log
@@ -39,6 +40,9 @@ pids/
 *.seed
 *.pid.lock
 .lock-wscript
+/specs
+TASKS-RESTANTES.md
+.wrangler/
 
 # ─── Dependencies ────────────────────────────────────────────
 node_modules/
@@ -57,10 +61,11 @@ build/Release/
 .temp/
 
 # ─── Electron ────────────────────────────────────────────────
-electron/dist/
-electron/out/
-electron/build/
-electron/*.log
+clients/Manager/dist/
+clients/Manager/out/
+clients/Manager/build/
+clients/Manager/app-bundle/
+clients/Manager/*.log
 
 # ─── Cache & Build Info ──────────────────────────────────────
 *.tsbuildinfo
@@ -81,6 +86,9 @@ RELEASE_NOTES.md
 .env.*.local
 .env.production.local
 .env.development.local
+clients/player/.player-data/
+clients/player/.player-data/state.json
+clients/player/.player-data/secret.key
 
 # ─── Legacy / Next.js (Deprecated) ───────────────────────────
 legacy/
@@ -91,9 +99,6 @@ next-env.d.ts
 next.config.ts
 middleware.ts
 proxy.ts
-src/
-!electron/src/
-!electron/src/**
 .zenflow/
 .zencoder/
 docs-api/
@@ -137,7 +142,7 @@ typedoc-output/
 
 # ─────────────────────────────────────────────────────────────
 # ✅ KEEP: Production Code & Essential Files
-# ✅ Keep: src-vite/, scripts/, tests/
+# ✅ Keep: src/, scripts/, tests/
 # ✅ Keep: prisma/, public/, storage/, database/schema
 # ✅ Keep: .github/, docs/, vite.config.ts, package.json
 # ✅ Keep: .vscode/extensions.json, launch configs for dev
@@ -182,26 +187,29 @@ typedoc-output/
 !.yarn/sdks
 !.yarn/versions
 
-# Vite files
+# Vite and generated documentation
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
-public/docs/
-public/brandiing
-docs-api/
-build/
-database/
-dist/
-.build/
-storage/
-database/
-build/
-docs-api/
-dist/
-.next/
-docs-api/
+/public/docs/
+/docs-api/
+
+# Build outputs
+/dist/
+/build/
+/.build/
+**/build/
+/server-dist/
+/data/
+coverage/
 release/
-electron/dist/
-electron/out/
-electron/build/
-electron/app-bundle.*
+clients/Manager/dist/
+clients/Manager/out/
+clients/Manager/build/
+clients/Manager/app-bundle.*/
+
+# Local runtime data
+/database/maintenance-state.json
+/database/backups/
+/storage/
+.vscode/settings.json

@@ -37,6 +37,16 @@ npm run desktop:win
 npm run desktop:player
 ```
 
+### Player Debian depuis une console sans bureau
+
+```bash
+dk-player-kiosk
+```
+
+Le paquet Debian lance l'application Electron sur l'écran connecté. Sans session
+graphique déjà ouverte, le lanceur démarre Xorg minimal via `xinit`; aucun
+bureau complet, Cage ou Chromium séparé n'est utilisé.
+
 ### Windows packaging
 
 - `npm run package:admin:win`
@@ -51,3 +61,7 @@ The project currently supports three runtime families:
 - Electron player for dedicated fullscreen signage playback.
 
 Use `npm run dev`, `npm run desktop`, or `npm run desktop:player` depending on the surface you need to validate.
+
+On Debian without a desktop environment, launch the packaged Electron Player
+from a local console using `dk-player-kiosk`. It starts a minimal Xorg session
+with `xinit` when needed; no separate Cage or Chromium installation is used.

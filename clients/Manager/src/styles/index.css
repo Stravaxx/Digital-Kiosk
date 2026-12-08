@@ -1,0 +1,118 @@
+@import './fonts.css';
+@import './tailwind.css';
+@import './theme.css';
+
+:root,
+html,
+body,
+#root {
+	height: 100%;
+	min-width: 320px;
+	min-height: 100%;
+}
+
+:root {
+	--dk-canvas: #081426;
+	--dk-surface: #12243a;
+	--dk-surface-raised: #172c44;
+	--dk-border: #263b55;
+	--dk-text: #e5edf7;
+	--dk-muted: #91a2b8;
+	--dk-accent: #62d2c5;
+	--dk-control-height: 44px;
+	--dk-control-radius: 8px;
+	color-scheme: dark;
+}
+
+html {
+	background: var(--dk-canvas);
+}
+
+body {
+	margin: 0;
+	overflow-x: hidden;
+	background: var(--dk-canvas);
+	color: var(--dk-text);
+	font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
+select,
+textarea {
+	box-sizing: border-box;
+	min-height: var(--dk-control-height);
+	border-radius: var(--dk-control-radius);
+	font: inherit;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+	width: 18px;
+	height: 18px;
+	accent-color: var(--dk-accent);
+	vertical-align: middle;
+}
+
+button[data-slot="checkbox"] {
+	width: 18px;
+	height: 18px;
+	min-height: 18px;
+	padding: 0;
+}
+
+button {
+	min-height: var(--dk-control-height);
+	font-family: inherit;
+	cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+	cursor: not-allowed;
+}
+
+:focus-visible {
+	outline: 2px solid var(--dk-accent);
+	outline-offset: 2px;
+}
+
+.window-titlebar {
+	-webkit-app-region: drag;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.window-titlebar-drag-region {
+	-webkit-app-region: drag;
+}
+
+.window-titlebar .window-no-drag {
+	-webkit-app-region: no-drag;
+}
+
+.window-titlebar button {
+	min-width: 40px;
+	min-height: 36px;
+}
+
+.window-titlebar .window-no-drag,
+.window-titlebar button,
+.window-titlebar a,
+.window-titlebar input,
+.window-titlebar select,
+.window-titlebar textarea {
+	-webkit-app-region: no-drag;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		scroll-behavior: auto !important;
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+	}
+}

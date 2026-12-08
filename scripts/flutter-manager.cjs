@@ -4,7 +4,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '..');
-const projectDir = path.join(repoRoot, 'Digital Kiosk Manager');
+const projectDir = path.join(repoRoot, 'clients/flutter-manager');
 const args = process.argv.slice(2);
 
 if (args.length === 0) {

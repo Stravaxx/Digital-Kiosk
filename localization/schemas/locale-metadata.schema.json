@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Digital Kiosk locale registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "defaultLocale", "fallbackLocale", "supportedLocales"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "defaultLocale": { "type": "string", "format": "language-tag" },
+    "fallbackLocale": { "type": "string", "format": "language-tag" },
+    "supportedLocales": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "locale",
+          "language",
+          "displayName",
+          "nativeName",
+          "direction",
+          "enabled",
+          "catalogVersion",
+          "applications"
+        ],
+        "properties": {
+          "locale": { "type": "string", "format": "language-tag" },
+          "language": { "type": "string", "pattern": "^[a-z]{2,3}$" },
+          "region": { "type": "string", "pattern": "^[A-Z]{2}$" },
+          "displayName": { "type": "string", "minLength": 1 },
+          "nativeName": { "type": "string", "minLength": 1 },
+          "direction": { "enum": ["ltr", "rtl"] },
+          "enabled": { "type": "boolean" },
+          "fallbackLocale": { "type": "string", "format": "language-tag" },
+          "catalogVersion": { "type": "integer", "minimum": 1 },
+          "applications": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "enum": ["admin", "electron", "player", "flutter"] }
+          }
+        }
+      }
+    }
+  }
+}

@@ -5,7 +5,7 @@ const bearerToken = String(process.env.API_VERIFY_BEARER_TOKEN || '').trim();
 const checks = [
   { method: 'GET', path: '/api/health', expectMin: 200, expectMax: 399, auth: false },
   { method: 'GET', path: '/api/settings', expectMin: 200, expectMax: 399, auth: false },
-  { method: 'GET', path: '/api/system/update/state', expectMin: 200, expectMax: 399, auth: false },
+  { method: 'GET', path: '/api/system/update/state', expectMin: 200, expectMax: 399, auth: true },
   { method: 'GET', path: '/api/system/maintenance/status', expectMin: 200, expectMax: 399, auth: false },
   { method: 'GET', path: '/api/playlists', expectMin: 200, expectMax: 399, auth: false },
   { method: 'GET', path: '/api/assets', expectMin: 200, expectMax: 399, auth: true },

@@ -11,10 +11,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  security-gates:
+    uses: ./.github/workflows/security-gates.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      security-events: write
+
   prepare:
+    needs: security-gates
     runs-on: ubuntu-latest
 
     outputs:
@@ -24,18 +33,73 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.9
+
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
+
+      - name: Validate localization catalogs
+        run: npm run i18n:validate
+
+      - name: Install Player dependencies
+        working-directory: clients/player
+        run: pnpm install --frozen-lockfile
+
+      - name: Audit root dependencies
+        run: npm audit --audit-level=high
+
+      - name: Audit Player dependencies
+        working-directory: clients/player
+        run: pnpm audit --audit-level high
+
+      - name: Typecheck admin and API
+        run: npm run typecheck
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Run Player backend tests
+        run: npm run test:player:backend
+
+      - name: Run Electron security and package tests
+        run: npm run test:electron
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+
+      - name: Flutter pub get
+        working-directory: clients/flutter-manager
+        run: flutter pub get
+
+      - name: Flutter analyze
+        working-directory: clients/flutter-manager
+        run: flutter analyze
+
+      - name: Flutter tests
+        working-directory: clients/flutter-manager
+        run: flutter test
+
+      - name: Build Admin and API
+        run: npm run build
+
+      - name: Build standalone Player
+        run: npm run player:build
 
       - name: Resolve release metadata
         id: meta
@@ -43,7 +107,8 @@ jobs:
         run: |
           VERSION="$(node -p "require('./package.json').version")"
           TAG="v${VERSION}"
-          LATEST_VERSION_FROM_CHANGELOG="$(grep -m1 '^## ' CHANGELOG.md | sed -E 's/^##[[:space:]]+([^[:space:]]+).*/\1/' | sed -E 's/^[vV]?/v/')"
+          CHANGELOG_HEADING="$(grep -m1 '^## ' CHANGELOG.md || true)"
+          LATEST_VERSION_FROM_CHANGELOG="$(printf '%s\n' "$CHANGELOG_HEADING" | sed -E 's/^##[[:space:]]+([^[:space:]]+).*/\1/' | sed -E 's/^[vV]?/v/')"
 
           if [ -z "$LATEST_VERSION_FROM_CHANGELOG" ]; then
             echo "Impossible d'extraire la dernière version du changelog."
@@ -56,7 +121,35 @@ jobs:
           fi
 
           SHOULD_RELEASE="true"
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          RELEASE_BLOCKERS=()
+          TASKS_FILE="specs/001-V2-roadmap/tasks.md"
+          if [ -f "$TASKS_FILE" ]; then
+            while IFS= read -r TASK_LINE; do
+              if [[ "$TASK_LINE" =~ ^-\ \[\ \]\ (T[0-9]+) ]]; then
+                TASK_ID="${BASH_REMATCH[1]}"
+                case "$TASK_ID" in
+                  T029)
+                    RELEASE_BLOCKERS+=("${TASK_ID} remains open in ${TASKS_FILE}")
+                    ;;
+                  *)
+                    continue
+                    ;;
+                esac
+              fi
+            done < "$TASKS_FILE"
+          else
+            RELEASE_BLOCKERS+=("T029 status cannot be verified because ${TASKS_FILE} is absent from this checkout")
+          fi
+
+          if node -e 'process.exit(/en cours d.{0,2}int.gration/i.test(process.argv[1]) ? 0 : 1)' "$CHANGELOG_HEADING"; then
+            RELEASE_BLOCKERS+=("CHANGELOG.md still marks ${TAG} as in progress")
+          fi
+
+          if [ "${#RELEASE_BLOCKERS[@]}" -gt 0 ]; then
+            printf 'Release skipped; readiness gates are not satisfied:\n'
+            printf ' - %s\n' "${RELEASE_BLOCKERS[@]}"
+            SHOULD_RELEASE="false"
+          elif gh release view "$TAG" >/dev/null 2>&1; then
             SHOULD_RELEASE="false"
           fi
 
@@ -71,97 +164,338 @@ jobs:
         shell: bash
         run: |
           node scripts/extract-release-notes.cjs --input CHANGELOG.md --output RELEASE_NOTES.md --latest
+          PREVIOUS_TAG="$(git describe --tags --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null || true)"
+          if [ -z "$PREVIOUS_TAG" ]; then
+            echo "::error::Cannot calculate release change statistics without a previous version tag."
+            exit 1
+          fi
+          node scripts/generate-changelog.cjs \
+            --from "$PREVIOUS_TAG" \
+            --to "$GITHUB_SHA" \
+            --stats-only > "$RUNNER_TEMP/release-stats.md"
+          printf '\n' >> RELEASE_NOTES.md
+          cat "$RUNNER_TEMP/release-stats.md" >> RELEASE_NOTES.md
 
       - name: Upload release notes artifact
         if: steps.meta.outputs.should_release == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-notes
           path: RELEASE_NOTES.md
 
-  build-windows-artifacts:
-    runs-on: windows-latest
+  build-desktop-artifacts:
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            suffix: windows
+            admin-script: package:admin:win
+            player-script: package:player:win
+            artifact_path: |
+              release/admin/*.exe
+              release/admin/*.yml
+              release/admin/*.blockmap
+              release/player/*.exe
+          - os: macos-latest
+            suffix: macos
+            admin-script: package:admin:mac
+            player-script: package:player:mac
+            artifact_path: |
+              release/admin/*.dmg
+              release/admin/*-mac.zip
+              release/admin/*.yml
+              release/admin/*.blockmap
+              release/player/*.dmg
+              release/player/*-mac.zip
+          - os: ubuntu-latest
+            suffix: linux
+            admin-script: package:admin:linux
+            player-script: package:player:linux
+            artifact_path: |
+              release/admin/*.AppImage
+              release/admin/*.deb
+              release/admin/*.yml
+              release/admin/*.blockmap
+              release/player/*.AppImage
+              release/player/*.deb
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.9
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Install Player dependencies
+        working-directory: clients/player
+        run: pnpm install --frozen-lockfile
+
+      - name: Package Admin and Player
+        shell: bash
+        run: |
+          npm run "${{ matrix.admin-script }}"
+          npm run "${{ matrix.player-script }}"
+
+      - name: Smoke test packaged macOS Admin
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          APP_PATH="$(find release/admin -type d -name 'DK Server.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "Packaged DK Server.app not found."
+            exit 1
+          fi
+          DK_ELECTRON_PACKAGED_APP="$APP_PATH" npm run test:electron:packaged
+
+      - name: Upload Electron packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: electron-${{ matrix.suffix }}
+          path: ${{ matrix.artifact_path }}
+          if-no-files-found: error
+
+  build-server-artifacts:
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win32-x64
+          - os: macos-latest
+            platform: darwin-arm64
+          - os: macos-15-intel
+            platform: darwin-x64
+          - os: ubuntu-latest
+            platform: linux-x64
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
-      - name: Build Desktop package
-        run: npm run package:admin:win
+      - name: Build Admin and API
+        run: npm run build
 
-      - name: Build Player package
-        run: npm run package:player:win
-
-      - name: Prepare renamed executables for release
-        shell: pwsh
+      - name: Archive managed server package
+        shell: bash
         run: |
-          $Version = '${{ needs.prepare.outputs.version }}'
-          New-Item -ItemType Directory -Path release-upload -Force | Out-Null
+          ARCHIVE="$GITHUB_WORKSPACE/digital-kiosk-server-${{ matrix.platform }}.tar.gz"
+          tar -czf "$ARCHIVE" \
+            -C "$GITHUB_WORKSPACE" \
+            dist server-dist package.json package-lock.json \
+            scripts/start-server.cjs scripts/update-managed-worker.cjs
 
-          $artifacts = @(
-            @{ Source = "release/admin/Digital-Kiosk-Desktop-Setup-$Version.exe"; Target = "release-upload/Digital-Kiosk-Desktop-Setup-v$Version.exe" },
-            @{ Source = "release/admin/Digital-Kiosk-Desktop-Portable-$Version.exe"; Target = "release-upload/Digital-Kiosk-Desktop-Portable-v$Version.exe" },
-            @{ Source = "release/player/Digital-Kiosk-Player-Setup-$Version.exe"; Target = "release-upload/Digital-Kiosk-Player-Setup-v$Version.exe" },
-            @{ Source = "release/player/Digital-Kiosk-Player-Portable-$Version.exe"; Target = "release-upload/Digital-Kiosk-Player-Portable-v$Version.exe" }
-          )
-
-          foreach ($artifact in $artifacts) {
-            if (Test-Path $artifact.Source) {
-              Copy-Item $artifact.Source $artifact.Target -Force
-            }
-          }
-
-          $copied = Get-ChildItem -Path release-upload -Filter *.exe -ErrorAction SilentlyContinue
-          if (-not $copied) {
-            throw 'Aucun exécutable Windows n a été généré pour la release.'
-          }
-
-      - name: Upload Windows executables artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload managed server package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: windows-executables
-          path: release-upload/*.exe
+          name: server-${{ matrix.platform }}
+          path: digital-kiosk-server-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+
+  build-flutter-android:
+    runs-on: ubuntu-latest
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+
+    defaults:
+      run:
+        working-directory: clients/flutter-manager
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Build Android APK
+        run: flutter build apk --release
+
+  build-flutter-linux:
+    runs-on: ubuntu-latest
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+
+    defaults:
+      run:
+        working-directory: clients/flutter-manager
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Build Linux application
+        run: flutter build linux --release
+
+  build-flutter-windows:
+    runs-on: windows-latest
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+
+    defaults:
+      run:
+        working-directory: clients/flutter-manager
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Build Windows application
+        run: flutter build windows --release
+
+  build-flutter-apple:
+    runs-on: macos-latest
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+
+    defaults:
+      run:
+        working-directory: clients/flutter-manager
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.44.8
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Disable Swift Package Manager
+        run: flutter config --no-enable-swift-package-manager
+
+      - name: Build unsigned iOS apps and IPA
+        run: |
+          flutter build ios --simulator --no-codesign
+          node ../../scripts/build-unsigned-ipa.cjs
+
+      - name: Upload unsigned iOS IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: flutter-manager-ios-unsigned-ipa
+          path: clients/flutter-manager/build/ios/ipa/digital_kiosk_manager-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Build unsigned macOS application
+        run: CODE_SIGNING_ALLOWED=NO flutter build macos --release
 
   publish-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     needs:
       - prepare
-      - build-windows-artifacts
+      - build-desktop-artifacts
+      - build-server-artifacts
+      - build-flutter-android
+      - build-flutter-linux
+      - build-flutter-windows
+      - build-flutter-apple
     if: needs.prepare.outputs.should_release == 'true'
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Download release notes artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-notes
           path: .
 
-      - name: Download Windows executables artifact
-        uses: actions/download-artifact@v4
+      - name: Download all platform packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: windows-executables
           path: release-upload
+          pattern: '*'
+          merge-multiple: true
+
+      - name: Create signed server update manifests
+        shell: bash
+        env:
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::UPDATE_SIGNING_PRIVATE_KEY is required to publish a release."
+            exit 1
+          fi
+          for PLATFORM in win32-x64 linux-x64 darwin-arm64 darwin-x64; do
+            ARCHIVE="release-upload/digital-kiosk-server-${PLATFORM}.tar.gz"
+            OUTPUT="release-upload/server-update-${PLATFORM}.json"
+            DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${{ needs.prepare.outputs.tag }}/$(basename "$ARCHIVE")"
+            node scripts/create-server-update-manifest.cjs \
+              "${{ needs.prepare.outputs.version }}" \
+              "$PLATFORM" \
+              "$ARCHIVE" \
+              "$DOWNLOAD_URL" \
+              RELEASE_NOTES.md \
+              "$OUTPUT"
+          done
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: Digital Kiosk ${{ needs.prepare.outputs.tag }}
           body_path: RELEASE_NOTES.md
           fail_on_unmatched_files: true
-          files: |
-            release-upload/*.exe
+          files: release-upload/**/*

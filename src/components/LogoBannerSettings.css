@@ -1,0 +1,28 @@
+.logo-banner-caption-input {
+  min-height: 7rem;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.logo-banner-caption-preview {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+.logo-banner-caption-preview > div > :first-child {
+  margin-top: 0;
+}
+
+.logo-banner-caption-preview > div > :last-child {
+  margin-bottom: 0;
+}
+
+.logo-banner-caption-preview > p {
+  margin: 0;
+  color: var(--muted);
+}

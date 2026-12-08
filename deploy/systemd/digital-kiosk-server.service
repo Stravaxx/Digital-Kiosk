@@ -1,0 +1,27 @@
+[Unit]
+Description=DK Administration Server Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=digital-kiosk
+Group=digital-kiosk
+WorkingDirectory=/opt/digital-kiosk
+StateDirectory=digital-kiosk
+StateDirectoryMode=0700
+EnvironmentFile=/etc/digital-kiosk/server.env
+Environment=DK_DATA_DIR=/var/lib/digital-kiosk
+Environment=DK_IMPORTS_DIR=/var/lib/digital-kiosk/imports
+ExecStart=/usr/bin/node /opt/digital-kiosk/scripts/digital-kiosk.cjs server start
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "defaultLocale": "fr-FR",
+  "fallbackLocale": "fr-FR",
+  "supportedLocales": [
+    {
+      "locale": "fr-FR",
+      "language": "fr",
+      "region": "FR",
+      "displayName": "French",
+      "nativeName": "Français",
+      "direction": "ltr",
+      "enabled": true,
+      "catalogVersion": 1,
+      "applications": ["admin", "electron", "player", "flutter"]
+    },
+    {
+      "locale": "en-US",
+      "language": "en",
+      "region": "US",
+      "displayName": "English (United States)",
+      "nativeName": "English",
+      "direction": "ltr",
+      "enabled": true,
+      "catalogVersion": 1,
+      "applications": ["admin", "electron", "player", "flutter"]
+    }
+  ]
+}

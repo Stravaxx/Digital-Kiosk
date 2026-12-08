@@ -1,6 +1,74 @@
 # Changelog
 
+<!-- markdownlint-disable MD024 -->
+
 Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
+
+## v2.0.0 -
+
+**Résumé de la version :** Digital Kiosk 2.0.0 modernise le runtime serveur,
+le panneau d’administration et les applications Player/Manager. Cette version
+apporte une base Fastify/TypeORM, des clients multiplateformes, un appairage
+renforcé et une chaîne de distribution vérifiée. La publication reste bloquée
+tant que les validations de release et les essais de plateforme requis ne sont
+pas terminés.
+
+Les validations ouvertes et leurs preuves attendues sont suivies dans la
+[feuille de route V2](specs/001-V2-roadmap/tasks.md).
+
+### Statistiques de cette version
+
+- Lignes ajoutées : 122893
+- Lignes supprimées : 49344
+- Fichiers ajoutés : 471
+- Fichiers supprimés : 191
+- Fichiers modifiés : 65
+- Fichiers renommés : 55
+
+### Ajouts
+
+- Runtime serveur V2 Fastify/TypeORM pour le développement, le build et l'exécution Node.js native avec migrations explicites.
+- Scripts de packaging Electron macOS pour l'administration et le Player.
+- Player Web/Node natif et scripts de synchronisation/build Capacitor pour Android et iOS/iPadOS.
+- Scripts de build Flutter du client compagnon mobile pour Android (APK/App Bundle) et iOS/iPadOS.
+- Activation du client compagnon Flutter dans le point d'entrée mobile et lecture des `ticketId` émis par le Player, avec compatibilité des anciens liens de pairing.
+- Parcours d’enrôlement du gestionnaire Flutter intégré au shell Web authentifié, avec affichage des métadonnées client et décision explicite d’acceptation ou de refus.
+- Profils Flutter multi-serveurs, multi-instances et multi-comptes avec credentials et demandes en attente isolés dans le stockage sécurisé.
+- Métadonnées de version V2.0.0 alignées entre le projet racine, le Player et les projets natifs Android/iOS.
+- Contrôles de sécurité CI réutilisables : détection de CVE avec OSV-Scanner, revue des dépendances, CodeQL, scan Gitleaks de l'historique Git et scan passif OWASP ZAP sur une instance locale isolée.
+
+### Modifications
+
+- Manifestes et lockfile racine alignés sur le runtime V2, ses dépendances et la version Node.js 22 minimum.
+- CI de sécurité planifiée chaque semaine, contrôles applicatifs exclus de ce cycle pour limiter les builds redondants, et releases bloquées tant que les contrôles de sécurité ou les tests Flutter échouent.
+- Nom du paquet Player aligné sur `digital-kiosk-player` et version Flutter CI alignée sur Flutter 3.44.8.
+- Identifiant de bundle Flutter iOS aligné sur l'identifiant Android `com.stravaxx.dkclient`.
+- Gestionnaire Flutter compatible avec les serveurs HTTP et HTTPS, avec recommandation HTTPS et avertissement sur le trafic HTTP non chiffré.
+- URL d’enrôlement Flutter alignée sur `/mobile/connect/enroll`; version du client, système/version et adresse IP observée côté serveur transmis et affichés.
+- Entitlement Keychain Sharing ajouté aux configurations Debug et Release du gestionnaire Flutter macOS pour corriger l'erreur Keychain `-34018`.
+- Scripts documentés pour distinguer l'API/Panel Node natif, les shells Electron, le Player Capacitor et le client Flutter.
+- README mis à jour avec les prérequis, commandes de build par plateforme et limites de signature iOS.
+- Smoke test Electron packagé ajouté au job macOS de release après la création du paquet Admin.
+
+### Suppressions
+
+- Autorisations d'installation et métadonnées résiduelles Prisma du manifeste racine, le runtime actif utilisant TypeORM.
+- Commandes historiques qui faisaient référence à l'ancien périmètre Prisma et ne décrivaient pas les migrations V2.
+- Dépendance du build Capacitor à un jeu d'icônes iOS préexistant : les icônes natives sont maintenant générées depuis le branding du Player.
+
+### Validations et limites
+
+- Typecheck et build Admin/API réussis ; Vitest : 32 fichiers, 246 tests réussis. Tests Node Electron/Player : 44 réussis.
+- Build Player Web/Node et démarrage du serveur natif vérifiés ; `/api/readiness` confirme base et stockage disponibles.
+- Flutter : analyse sans erreur, 30 tests réussis ; builds iOS/iPadOS simulateur et appareil réussis sans signature.
+- Player Capacitor : builds iOS/iPadOS simulateur et appareil réussis sans signature ; builds Android debug et release non signé réussis.
+- Android : builds Flutter APK/App Bundle réussis après installation du JDK et des outils SDK.
+- Paquets Electron macOS Admin et Player créés ; smoke test de l'Admin packagé réussi et démarrage du Player packagé confirmé.
+- Les builds iOS appareil sont non signés ; App Store/TestFlight requiert identifiants de bundle enregistrés, profils et signature configurés. Aucun appareil physique ni déploiement de production n'a été validé.
+- Le client Flutter Android utilise actuellement la signature de debug ; le Player Capacitor Android a été validé en debug seulement. La signature de distribution Android et les tests sur appareils physiques restent à configurer/exécuter.
+- Le packaging serveur Windows/Linux reste hors de ce périmètre et est différé. Les tâches ouvertes restent suivies dans [la feuille de route V2](specs/001-V2-roadmap/tasks.md).
+- Avertissements non bloquants à traiter séparément : 14 vulnérabilités npm de sévérité modérée, bundle Admin principal supérieur à 500 Ko et plugin Flutter `flutter_secure_storage` sans support Swift Package Manager.
+
 
 
 ## v1.2.0 - 2026-04-27

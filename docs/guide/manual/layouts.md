@@ -1,23 +1,35 @@
-# Manuel utilisateur — Layouts
+# Layouts et publication de contenu
 
-## Objectif
+## Choisir une structure
 
-Concevoir la structure visuelle affichée par les players.
+La section **Layouts** propose six structures prédéfinies : Accueil & information,
+Calendrier & événements, Calendrier, information & médias, Actualités & annonces,
+Orientation et Médias plein écran. Choisissez un modèle, donnez un nom au layout,
+sélectionnez le format paysage ou portrait et renseignez les zones de texte
+proposées. La composition, l’ordre, la position et la taille des zones sont
+verrouillés : l’interface ne permet pas de déplacer, redimensionner, ajouter ou
+supprimer des widgets. Le preset Médias plein écran ne contient qu’une zone
+média couvrant toute la surface de lecture.
 
-## Actions
+**Enregistrer le brouillon** crée le layout avec le contrat de données déjà
+consommé par les Players. Pour le diffuser, sélectionnez-le dans **Layouts
+enregistrés** puis utilisez **Publier**. La publication continue d’utiliser le
+workflow existant. Les layouts créés avant ce catalogue restent visibles et
+peuvent toujours être publiés sans migration ni modification de leurs données.
 
-- créer un layout,
-- définir les zones (texte/média),
-- choisir un mode (`standard`, `room-door-display`, `room-status-board`),
-- associer le layout aux écrans.
+L’aperçu Admin et le Player partagent le même moteur de rendu; l’aperçu utilise
+des contenus média de démonstration et les données de brouillon, tandis que le
+Player affiche le contenu publié. Les layouts de lisibilité renforcée conservent
+le style basse vision compris par le Player. Les layouts historiques restent
+lisibles et publiables.
 
-## Vérifications avant publication
+## Limites actuelles
 
-- lisibilité sur écran cible,
-- compatibilité des zones média,
-- test avec données réelles.
+Le catalogue partage le contrat de données et le moteur de rendu du Player; les
+médias de démonstration de l’aperçu ne sont pas publiés. Le rendu effectif
+dépend des données et médias accessibles à l’écran. L’édition et la publication
+restent soumises aux permissions du compte.
 
-## Erreurs fréquentes
-
-- **Aucun affichage**: layout non assigné.
-- **Contenu coupé**: dimensions de zones non adaptées.
+Les médias et playlists se gèrent dans [Médias](./assets) et
+[Playlists](./playlists). Pour vérifier l’état d’un Player, consultez
+[Écrans](./screens).

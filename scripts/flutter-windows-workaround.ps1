@@ -1,7 +1,7 @@
 Param(
   [ValidateSet('run','build-windows','build-apk','build-appbundle')]
   [string]$Mode = 'run',
-  [string]$SourceFlutterDir = 'Digital Kiosk Manager',
+  [string]$SourceFlutterDir = 'clients/flutter-manager',
   [string]$MirrorRoot = "$env:LOCALAPPDATA\DigitalKiosk\flutter_kiosk_manager_ntfs"
 )
 

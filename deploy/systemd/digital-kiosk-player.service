@@ -1,0 +1,27 @@
+[Unit]
+Description=DK Player Service
+After=network-online.target seatd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kiosk
+WorkingDirectory=/opt/digital-kiosk
+EnvironmentFile=/etc/digital-kiosk/player.env
+Environment=LIBSEAT_BACKEND=seatd
+Environment=WLR_BACKENDS=drm,libinput
+RuntimeDirectory=digital-kiosk-wayland
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/digital-kiosk-wayland
+ExecStart=/usr/bin/node /opt/digital-kiosk/scripts/digital-kiosk.cjs player start
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+SupplementaryGroups=video render input
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

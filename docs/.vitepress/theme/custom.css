@@ -1,0 +1,121 @@
+/* The built-in locale menu is hidden in favor of the route-aware selector below. */
+.VPNavBarTranslations,
+.VPNavScreenTranslations {
+  display: none !important;
+}
+
+.docs-language-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.docs-language-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.docs-language-select {
+  min-height: 32px;
+  padding: 0 30px 0 11px;
+  color: var(--vp-c-text-1);
+  background: var(--vp-c-bg);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.docs-language-select:hover {
+  border-color: var(--vp-c-brand-1);
+}
+
+.docs-language-select:focus-visible,
+.docs-language-notice button:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+.docs-language-notice {
+  position: fixed;
+  z-index: 100;
+  top: calc(var(--vp-nav-height) + 12px);
+  right: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(420px, calc(100vw - 32px));
+  padding: 14px 16px;
+  color: var(--vp-c-text-1);
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-left: 3px solid var(--vp-c-brand-1);
+  border-radius: 8px;
+  box-shadow: var(--vp-shadow-3);
+  white-space: normal;
+  line-height: 1.5;
+  font-size: 13px;
+}
+
+.docs-language-notice button {
+  flex: none;
+  padding: 0 2px;
+  color: var(--vp-c-text-2);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@media (min-width: 768px) and (max-width: 959px) {
+  .VPNavBarMenu {
+    display: none !important;
+  }
+
+  .VPNavBarHamburger {
+    display: flex !important;
+  }
+
+  .VPNavScreen {
+    display: block !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .docs-language-select {
+    min-height: 30px;
+    padding-left: 8px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 400px) {
+  .docs-language-select {
+    padding-right: 18px;
+    padding-left: 6px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 360px) {
+  .VPNavBarTitle .title {
+    font-size: 12px !important;
+  }
+
+  .docs-language-select {
+    padding-right: 14px;
+    padding-left: 4px;
+    font-size: 10px;
+  }
+}

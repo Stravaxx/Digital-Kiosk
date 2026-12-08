@@ -1,57 +1,64 @@
-# Overview
+# Vue d'ensemble
 
-## FR
+Digital Kiosk administre des écrans d'affichage dynamique : comptes et
+instances, écrans, salles, layouts, playlists, médias, calendrier, annonces,
+monitoring et opérations. Le panneau d'administration et l'API Fastify
+partagent le même serveur en développement et en déploiement web. Le Player
+de diffusion est un client séparé qui récupère un contenu publié et remonte
+son état.
 
-Digital Kiosk pilote un parc d’écrans d’affichage dynamique avec une architecture centrée sur l’exploitation:
+## Composants
 
-- enrôlement et pairing des players,
-- gestion des écrans, layouts, playlists, assets et salles,
-- supervision temps réel et télémétrie,
-- fallback offline côté player,
-- exploitation Windows via Electron admin et Electron player.
+* **Admin web** (`src/`) : interface React/Vite pour gérer le parc et les
+  contenus.
+* **API V2** (`server/`) : Fastify, routes métier, permissions, sessions,
+  protocole Player et intégrations.
+* **Contrats partagés** (`packages/contracts/`) : schémas de validation et
+  types utilisés par les clients/serveur.
+* **Données** (`server/db/`) : modèle TypeORM et migrations; SQLite est le
+  défaut local, PostgreSQL/MySQL/MariaDB sont configurables. Les données V2
+  sont dans `data/` en développement, distinctes des fichiers V1 historiques
+  sous `database/` et `storage/`.
+* **Player** (`clients/player/`) : runtime Web autonome et shells Capacitor /
+  Electron dédiés.
+* **Clients compagnon** : Flutter sous `clients/flutter-manager/`, Admin et
+  Player de bureau sous `clients/Manager/`.
 
-### Composants
+L'architecture par dossiers et les commandes de développement sont détaillées
+dans le [guide développeur](developer-handbook).
 
-- Admin web: React 19 + Vite
-- Player web: runtime React sur `/player`
-- Backend: Node.js + Express dans `server.cjs`
-- Persistance: SQLite `database/system.db` + export JSON de compatibilité
-- Admin desktop: Electron avec bundle serveur embarqué
-- Player desktop Windows: Electron fullscreen avec identité persistée
-- Terrain: application Flutter multi-plateforme
+## Parcours courant
 
-### Flux principal
+1. Installer et lancer avec les instructions du guide
+   [installation](installation).
+2. Au premier démarrage, configurer l'instance et créer le compte
+   administrateur.
+3. Créer le contenu, les salles, layouts et playlists dans le panneau.
+4. Démarrer/enrôler un Player, puis approuver son ticket/PIN depuis la gestion
+   des écrans.
+5. Publier le layout et vérifier le heartbeat/état dans le panneau.
 
-1. Le player démarre avec un `deviceId` et un token persistés.
-2. Il s’enrôle et demande un PIN de pairing.
-3. L’admin revendique ce PIN dans l’onglet Screens.
-4. Le backend autorise ensuite le player.
-5. Le player récupère son layout, ses playlists et son contexte.
-6. Le heartbeat maintient la visibilité temps réel et les commandes distantes.
+Les brouillons de layout/annonce ne sont pas automatiquement des contenus
+publiés. Les guides du [manuel utilisateur](user-manual) décrivent chaque
+écran, et la [référence API](../reference/api) détaille les contrats V2.
 
-### Points importants en 1.2.0
+## Authentification et sécurité
 
-- Le shell Electron admin peut être packagé en mode all-in-one avec le serveur embarqué.
-- Le player Windows dispose d’une app Electron dédiée, fullscreen, installable et portable.
-- L’identité player est conservée via `localStorage`, IndexedDB/system KV, puis stockage Electron si disponible.
-- Le panel admin Electron frameless utilise maintenant une titlebar custom fonctionnelle.
+Le panneau utilise une session cookie et une protection CSRF sur les
+mutations. Les permissions sont calculées par membre et instance. Les
+applications mobiles utilisent des credentials Bearer à scopes; les Players
+utilisent des tokens Device associés à un écran. Les secrets ne sont pas
+interchangeables entre ces modes.
 
-## EN
+Le serveur limite les tentatives et les uploads, vérifie les origines,
+masque certains secrets des logs et applique des permissions par endpoint.
+Une installation destinée à un réseau public doit configurer HTTPS, des
+secrets de production, le proxy approuvé, les origines, les sauvegardes et
+le stockage persistant; voir [déploiement](deployment).
 
-Digital Kiosk manages a signage fleet with an operations-first architecture:
+## Langues
 
-- player enrollment and pairing,
-- screen, layout, playlist, asset and room management,
-- live monitoring and telemetry,
-- offline fallback on the player side,
-- Windows operations through Electron admin and Electron player apps.
-
-### Components
-
-- Web admin: React 19 + Vite
-- Web player: React runtime served on `/player`
-- Backend: Node.js + Express in `server.cjs`
-- Persistence: SQLite `database/system.db` + JSON compatibility export
-- Desktop admin: Electron with an embedded backend bundle
-- Windows desktop player: fullscreen Electron shell with persisted identity
-- Field operations: multi-platform Flutter manager
+La documentation française est la version de référence pour les guides
+techniques détaillés. Les pages anglaises existent pour l'installation,
+l'aperçu du produit et une sélection de guides; une traduction non listée dans
+la navigation anglaise ne doit pas être supposée complète.

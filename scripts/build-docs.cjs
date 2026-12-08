@@ -29,6 +29,7 @@ async function removeIfExists(target) {
 }
 
 async function main() {
+  run('npx', ['patch-package']);
   await removeIfExists(DOCS_API_DIR);
   await removeIfExists(PUBLIC_DOCS_DIR);
   run('npx', ['typedoc', '--options', 'typedoc.json']);

@@ -1,26 +1,61 @@
 {
-  "appId": "com.stravaxx.digitalkiosk.player",
-  "productName": "Digital Kiosk Player",
+  "appId": "com.stravaxx.dkplayer",
+  "productName": "DK Player",
   "directories": {
     "output": "release/player",
     "buildResources": "public/branding"
   },
   "files": [
-    "electron/player-main.cjs",
-    "electron/preload-player.cjs",
+    "clients/Manager/player-main.cjs",
+    "clients/Manager/player-origin.cjs",
+    "clients/Manager/player-window-startup.cjs",
+    "clients/Manager/player-shortcuts.cjs",
+    "clients/Manager/logging.cjs",
+    "clients/Manager/navigation-security.cjs",
+    "clients/Manager/preload-player.cjs",
+    "clients/player/server/player-backend.mjs",
+    "clients/player/server/server-discovery.mjs",
+    "clients/player/dist/**",
     "public/branding/**",
-    "public/brandiing/**",
     "package.json"
   ],
   "extraMetadata": {
-    "main": "electron/player-main.cjs"
+    "main": "clients/Manager/player-main.cjs"
   },
   "asar": true,
+  "asarUnpack": [
+    "clients/player/server/player-backend.mjs",
+    "clients/player/server/server-discovery.mjs"
+  ],
   "win": {
     "icon": "public/branding/kiosk-icon.ico",
     "target": [
       "nsis",
       "portable"
+    ]
+  },
+  "mac": {
+    "icon": "public/branding/kiosk-icon.icns",
+    "category": "public.app-category.video",
+    "extendInfo": {
+      "NSLocalNetworkUsageDescription": "Digital Kiosk Player discovers its approved server on the local network.",
+      "NSBonjourServices": [
+        "_digital-kiosk._tcp"
+      ]
+    },
+    "target": [
+      "dmg",
+      "zip"
+    ]
+  },
+  "linux": {
+    "executableName": "dk-player",
+    "icon": "public/branding/kiosk-icon.png",
+    "category": "Video",
+    "maintainer": "Stravaxx <120785753+Stravaxx@users.noreply.github.com>",
+    "target": [
+      "AppImage",
+      "deb"
     ]
   },
   "nsis": {
@@ -29,10 +64,31 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Digital Kiosk Player",
-    "artifactName": "Digital-Kiosk-Player-Setup-${version}.${ext}"
+    "shortcutName": "DK Player",
+    "artifactName": "DK-Player-Setup-${version}.${ext}"
   },
   "portable": {
-    "artifactName": "Digital-Kiosk-Player-Portable-${version}.${ext}"
+    "artifactName": "DK-Player-Portable-${version}.${ext}"
+  },
+  "dmg": {
+    "artifactName": "DK-Player-${version}.${ext}"
+  },
+  "deb": {
+    "depends": [
+      "libgtk-3-0",
+      "libnotify4",
+      "libnss3",
+      "libxss1",
+      "libxtst6",
+      "xdg-utils",
+      "libatspi2.0-0",
+      "libuuid1",
+      "libsecret-1-0",
+      "xserver-xorg",
+      "xinit"
+    ],
+    "afterInstall": "packaging/linux/player-after-install.sh",
+    "afterRemove": "packaging/linux/player-after-remove.sh",
+    "artifactName": "DK-Player-${version}.${ext}"
   }
 }

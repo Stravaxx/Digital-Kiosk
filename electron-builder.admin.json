@@ -1,23 +1,44 @@
 {
-  "appId": "com.stravaxx.digitalkiosk.desktop",
-  "productName": "Digital Kiosk Desktop",
+  "appId": "com.stravaxx.dkserver",
+  "productName": "DK Server",
   "directories": {
     "output": "release/admin",
     "buildResources": "public/branding"
   },
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "Stravaxx",
+      "repo": "Digital-Kiosk",
+      "releaseType": "release"
+    }
+  ],
   "files": [
-    "electron/main.cjs",
-    "electron/preload.cjs",
-    "electron/preload-player.cjs",
-    "electron/dist/**",
+    "clients/Manager/main.cjs",
+    "clients/Manager/update-manager.cjs",
+    "clients/Manager/logging.cjs",
+    "clients/Manager/navigation-security.cjs",
+    "clients/Manager/server-secrets.cjs",
+    "clients/Manager/window-options.cjs",
+    "clients/Manager/monitoring-api.cjs",
+    "clients/Manager/preload.cjs",
+    "clients/Manager/preload-player.cjs",
+    "clients/Manager/dist/**",
     "public/branding/**",
     "public/brandiing/**",
     "package.json"
   ],
   "extraResources": [
     {
-      "from": "electron/app-bundle",
+      "from": "clients/Manager/app-bundle",
       "to": "app-bundle",
+      "filter": [
+        "**/*"
+      ]
+    },
+    {
+      "from": "clients/Manager/app-bundle/node_modules",
+      "to": "app-bundle/node_modules",
       "filter": [
         "**/*"
       ]
@@ -31,6 +52,25 @@
       "portable"
     ]
   },
+  "mac": {
+    "artifactName": "DK-Server-${version}-${arch}-mac.${ext}",
+    "icon": "public/branding/kiosk-icon.icns",
+    "category": "public.app-category.business",
+    "target": [
+      "dmg",
+      "zip"
+    ]
+  },
+  "linux": {
+    "artifactName": "DK-Server-${version}-${arch}.${ext}",
+    "icon": "public/branding/kiosk-icon.png",
+    "category": "Utility",
+    "maintainer": "Stravaxx <120785753+Stravaxx@users.noreply.github.com>",
+    "target": [
+      "AppImage",
+      "deb"
+    ]
+  },
   "nsis": {
     "oneClick": false,
     "perMachine": false,
@@ -42,5 +82,11 @@
   },
   "portable": {
     "artifactName": "Digital-Kiosk-Desktop-Portable-${version}.${ext}"
+  },
+  "dmg": {
+    "artifactName": "Digital-Kiosk-Desktop-${version}.${ext}"
+  },
+  "deb": {
+    "artifactName": "Digital-Kiosk-Desktop-${version}.${ext}"
   }
 }
