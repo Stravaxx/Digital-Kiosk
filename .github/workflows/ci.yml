@@ -304,6 +304,16 @@ jobs:
           npm run package:admin:win
           npm run package:player:win
 
+      - name: Smoke test packaged Windows Admin
+        shell: pwsh
+        run: |
+          $appPath = Join-Path $PWD "release/admin/win-unpacked"
+          if (-not (Test-Path -LiteralPath $appPath -PathType Container)) {
+            throw "Packaged Windows DK Server directory not found: $appPath"
+          }
+          $env:DK_ELECTRON_PACKAGED_APP = $appPath
+          npm run test:electron:packaged
+
       - name: Upload Windows desktop packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
