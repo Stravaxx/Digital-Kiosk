@@ -15,28 +15,47 @@ navigation paths.
 | ⚪ LOW | 0 |
 | **Total** | **3** |
 
-No security fix was applied during this review. Do not publish the branch or
-release artifacts until the exposed Player identity has been revoked and
-replaced.
+No security fix had been applied when this review was written. Do not publish
+the branch or release artifacts until the exposed Player identity has been
+revoked and replaced.
 
 ## Findings
 
 | # | Severity | File | Lines | Vulnerability | Confidence |
 |---|----------|------|-------|---------------|------------|
 | 1 | 🟠 HIGH | `clients/player/.player-data/state.json` | 6 in commit `60e6634` | A Player private identity key was committed to Git history. It matches the current local Player identity. The key alone does not satisfy the API's separate device-token authentication, but it compromises proof-of-identity and must be revoked and replaced. | 10/10 |
-| 2 | 🟡 MEDIUM | `.gitignore`; `clients/player/server/player-backend.mjs` | 89; 53 | When launched from the repository root, the Player writes runtime identity, token, and cached state under root `.player-data/`. Only `clients/player/.player-data/` is ignored. The tracked root state file is currently empty of credentials, but future runtime secrets could be staged and committed. | 10/10 |
-| 3 | 🟡 MEDIUM | `package.json`; `package-lock.json` | 181; 714-718 | `npm audit` reports a moderate `glob` advisory in the Electron packaging dependency chain (`@electron/asar` → `glob@7.2.3`). Production-only dependency audit is clean; this finding is limited to the build/package toolchain. | 9/10 |
+| 2 | 🟡 MEDIUM | `.gitignore`; `clients/player/server/player-backend.mjs` | 90; 53 | When launched from the repository root, the Player writes runtime identity, token, and cached state under root `.player-data/`. The ignore rule now covers this state; the tracked root state file was empty of credentials and has been removed from the index. | 10/10 |
+| 3 | 🟡 MEDIUM | `package.json`; `package-lock.json` | 63; 685-693 | `npm audit` previously reported a moderate `glob` advisory in the Electron packaging dependency chain (`@electron/asar` → `glob@7.2.3`). The toolchain now uses patched `@electron/asar@4.3.4`; audits are clean. | 9/10 |
 
 ### Remediation
 
-1. Revoke the affected Player identity/token on the server and pair the device
-   again so it receives a new key. The current key must be treated as
-   compromised. Removing the historical blob from Git requires a coordinated
-   history rewrite and is intentionally not performed here.
-2. Ignore root `.player-data/` and remove the currently tracked empty runtime
-   state file from version control.
-3. Upgrade or safely override the affected packaging dependency, then validate
-   Electron packaging on supported platforms before changing the lockfile.
+1. Revoke the exposed Player token, replace its local identity, and remove the
+   key from Git history. The token is now revoked and the local identity/token
+   have been cleared while preserving the offline snapshot. Local checkpoint
+   refs containing the historical blob are being rewritten; a new Player
+   identity will be generated on startup and must be paired again.
+2. Completed: ignore root `.player-data/` and remove the currently tracked
+   empty runtime state file from version control.
+3. Completed: override the affected packaging dependency, update the lockfile,
+   and confirm the root and generated bundle dependency audits are clean.
+
+## Remediation Status
+
+- Finding 2 is fixed locally: `.gitignore` now excludes Player runtime state at
+  any working directory, credential files, and environment files while
+  retaining common example templates. The empty root Player state file was
+  removed from the Git index; its local copy was preserved.
+- Finding 3 is fixed locally: `@electron/asar` is overridden to `4.3.4`, and
+  the lockfile no longer includes the vulnerable `glob@7.2.3`. The root npm
+  audit and regenerated Electron bundle report no vulnerabilities. Typecheck,
+  project tests, and Electron/Player tests pass. The macOS package build
+  compiled successfully but was stopped during platform signing, so no final
+  package validation is claimed.
+- Finding 1 is partially remediated: the active token was revoked in the local
+  server database, and the local Player identity/token were removed while the
+  offline snapshot was preserved. The exposed commit is not an ancestor of the
+  advertised GitHub `main` or `release` refs. Local agent checkpoint refs that
+  retain the blob are being rewritten; the Player will need a new pairing.
 
 ## Scan Notes
 

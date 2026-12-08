@@ -60,6 +60,7 @@
     "website:preview": "vite preview --config website/vite.config.ts"
   },
   "overrides": {
+    "@electron/asar": "4.3.4",
     "@fastify/static": {
       "minimatch": "11.0.10"
     },
