@@ -4,11 +4,13 @@ import {
   type Plugin,
   type ProxyOptions,
 } from "vite"
+import { createRequire } from "node:module"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 
+const playerRequire = createRequire(import.meta.url)
 const siteConfigurationPath = path.resolve(__dirname, ".figma/make/site.json")
 const siteConfiguration: FigmaSiteConfiguration = existsSync(
   siteConfigurationPath,
@@ -65,6 +67,7 @@ export default defineConfig(({ mode }) => {
       dedupe: ["react", "react-dom"],
       alias: {
         "@": path.resolve(__dirname, "./src"),
+        "markdown-it": playerRequire.resolve("markdown-it"),
       },
     },
     server: {
