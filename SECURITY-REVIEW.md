@@ -29,11 +29,12 @@ revoked and replaced.
 
 ### Remediation
 
-1. Revoke the exposed Player token, replace its local identity, and remove the
-   key from Git history. The token is now revoked and the local identity/token
-   have been cleared while preserving the offline snapshot. Local checkpoint
-   refs containing the historical blob are being rewritten; a new Player
-   identity will be generated on startup and must be paired again.
+1. Completed locally: the exposed Player token was revoked and the local
+   identity/token were cleared while preserving the offline snapshot. The 185
+   affected local checkpoint refs were rewritten and unreachable Git objects
+   pruned. The exposed commit was not present in any advertised GitHub ref, so
+   no remote history rewrite or force-push was needed. A new Player identity
+   will be generated at startup and must be paired again.
 2. Completed: ignore root `.player-data/` and remove the currently tracked
    empty runtime state file from version control.
 3. Completed: override the affected packaging dependency, update the lockfile,
@@ -51,11 +52,11 @@ revoked and replaced.
   project tests, and Electron/Player tests pass. The macOS package build
   compiled successfully but was stopped during platform signing, so no final
   package validation is claimed.
-- Finding 1 is partially remediated: the active token was revoked in the local
-  server database, and the local Player identity/token were removed while the
-  offline snapshot was preserved. The exposed commit is not an ancestor of the
-  advertised GitHub `main` or `release` refs. Local agent checkpoint refs that
-  retain the blob are being rewritten; the Player will need a new pairing.
+- Finding 1 is remediated locally: the active token was revoked, local
+  identity/token removed, offline snapshot preserved, and all 185 affected
+  checkpoint refs rewritten. The old commit and state blob are no longer in
+  the local object database. No advertised GitHub ref contained the commit.
+  The Player needs a new pairing on its next startup.
 
 ## Scan Notes
 
