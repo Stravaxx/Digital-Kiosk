@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-deb_path="${1:?Usage: smoke-player-linux-deb.sh <package.deb>}"
+deb_path="$(realpath "${1:?Usage: smoke-player-linux-deb.sh <package.deb>}")"
 package_arch="$(dpkg-deb --field "$deb_path" Architecture)"
 if [[ "$package_arch" != "arm64" ]]; then
   echo "::error::Expected an arm64 package, found '$package_arch'."
   exit 1
 fi
 
-sudo apt-get install -y xvfb "$deb_path"
+sudo apt-get install -y xvfb
+sudo apt install -y "$deb_path"
 
 xvfb-run -a bash -euo pipefail <<'SMOKE'
 log_file="$RUNNER_TEMP/player-arm64-smoke.log"
