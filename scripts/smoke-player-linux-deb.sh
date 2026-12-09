@@ -22,7 +22,7 @@ PLAYER_BINARY="$player_binary" xvfb-run -a bash -euo pipefail <<'SMOKE'
 log_file="$RUNNER_TEMP/player-arm64-smoke.log"
 targets_file="$RUNNER_TEMP/player-arm64-targets.json"
 port=9227
-"$PLAYER_BINARY" --disable-gpu --remote-debugging-port="$port" >"$log_file" 2>&1 &
+"$PLAYER_BINARY" --no-sandbox --disable-gpu --remote-debugging-port="$port" >"$log_file" 2>&1 &
 app_pid=$!
 trap 'kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true' EXIT
 
