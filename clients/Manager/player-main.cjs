@@ -693,10 +693,11 @@ async function createPlayerWindow() {
   const config = readConfig();
   const kioskMode = process.env.DIGITAL_KIOSK_PLAYER_KIOSK === '1';
   const launchFullscreen = config.launchFullscreen || kioskMode;
+  const displayBounds = launchFullscreen ? screen.getPrimaryDisplay().bounds : undefined;
   const windowOptions = getPlayerWindowOptions({
     kioskMode,
     launchFullscreen,
-    displayBounds: launchFullscreen ? screen.getPrimaryDisplay().bounds : undefined,
+    displayBounds,
   });
   playerWindow = new BrowserWindow({
     ...windowOptions,
@@ -745,7 +746,8 @@ async function createPlayerWindow() {
 
   await startPlayerWindow({
     window,
-    config: { ...config, launchFullscreen },
+    config: { ...config, launchFullscreen, kioskMode },
+    fullscreenBounds: kioskMode ? displayBounds : undefined,
     resolvePlayerUrl: resolveConfiguredPlayerUrl,
     createFallbackPage,
     installNavigationGuards,

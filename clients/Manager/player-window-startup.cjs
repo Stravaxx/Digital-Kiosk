@@ -15,6 +15,7 @@ function getPlayerWindowOptions({ kioskMode, launchFullscreen, displayBounds }) 
 async function startPlayerWindow({
   window,
   config,
+  fullscreenBounds,
   resolvePlayerUrl,
   createFallbackPage,
   installNavigationGuards,
@@ -29,7 +30,10 @@ async function startPlayerWindow({
   let navigationGuard
 
   try {
-    if (config.launchFullscreen) window.setFullScreen(true)
+    if (config.launchFullscreen) {
+      window.setFullScreen(true)
+      if (config.kioskMode && fullscreenBounds) window.setBounds(fullscreenBounds)
+    }
     window.show()
     await window.loadURL(startupUrl)
     if (window.isDestroyed()) return false

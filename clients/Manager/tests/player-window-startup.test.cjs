@@ -37,6 +37,9 @@ function createWindow() {
     loadURL: async (url) => {
       loadedUrls.push(url)
     },
+    setBounds(bounds) {
+      calls.push(`bounds:${bounds.width}x${bounds.height}`)
+    },
     setFullScreen(enabled) {
       calls.push(`fullscreen:${enabled}`)
       this.fullScreenCalls += 1
@@ -89,6 +92,21 @@ test("Player window is shown while the local backend is still starting", async (
   assert.equal(await startup, true)
   assert.equal(window.fullScreenCalls, 1)
   assert.equal(window.loadedUrls.at(-1), "http://127.0.0.1:4175/")
+})
+
+test("kiosk startup reapplies display bounds after enabling fullscreen", async () => {
+  const window = createWindow()
+  await startPlayerWindow({
+    ...dependencies(window, async () => "http://127.0.0.1:4175/"),
+    config: { launchFullscreen: true, kioskMode: true },
+    fullscreenBounds: { x: 0, y: 0, width: 1920, height: 1080 },
+  })
+
+  assert.deepEqual(window.calls.slice(0, 3), [
+    "fullscreen:true",
+    "bounds:1920x1080",
+    "show",
+  ])
 })
 
 test("Player startup failure leaves a visible diagnostic window", async () => {
