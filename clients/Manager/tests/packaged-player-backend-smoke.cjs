@@ -46,8 +46,19 @@ test(
       "server",
       "player-backend.mjs",
     )
+    const bonjourPackagePath = path.join(
+      packaged.resources,
+      "app.asar.unpacked",
+      "node_modules",
+      "bonjour-service",
+      "package.json",
+    )
     assert.ok(fs.existsSync(packaged.executable), `Player executable missing: ${packaged.executable}`)
     assert.ok(fs.existsSync(backendPath), `Unpacked Player backend missing: ${backendPath}`)
+    assert.ok(
+      fs.existsSync(bonjourPackagePath),
+      `Unpacked bonjour-service dependency missing: ${bonjourPackagePath}`,
+    )
 
     const dataDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), "digital-kiosk-player-backend-smoke-"),

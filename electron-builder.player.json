@@ -27,7 +27,8 @@
   "asar": true,
   "asarUnpack": [
     "clients/player/server/player-backend.mjs",
-    "clients/player/server/server-discovery.mjs"
+    "clients/player/server/server-discovery.mjs",
+    "node_modules/**"
   ],
   "win": {
     "icon": "public/branding/kiosk-icon.ico",
