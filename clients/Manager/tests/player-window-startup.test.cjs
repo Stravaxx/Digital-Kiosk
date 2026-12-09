@@ -1,16 +1,26 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const {
-  getPlayerWindowBounds,
+  getPlayerWindowOptions,
   startPlayerWindow,
 } = require("../player-window-startup.cjs")
 
-test("fullscreen Player bounds use the primary display size", () => {
+test("kiosk Player window uses primary display bounds without a frame", () => {
   assert.deepEqual(
-    getPlayerWindowBounds(true, { x: 0, y: 0, width: 1920, height: 1080 }),
-    { x: 0, y: 0, width: 1920, height: 1080 },
+    getPlayerWindowOptions({
+      kioskMode: true,
+      launchFullscreen: true,
+      displayBounds: { x: 0, y: 0, width: 1920, height: 1080 },
+    }),
+    { x: 0, y: 0, width: 1920, height: 1080, frame: false },
   )
-  assert.deepEqual(getPlayerWindowBounds(false), { width: 1280, height: 800 })
+  assert.deepEqual(
+    getPlayerWindowOptions({
+      kioskMode: false,
+      launchFullscreen: false,
+    }),
+    { width: 1280, height: 800, frame: true },
+  )
 })
 
 function createWindow() {

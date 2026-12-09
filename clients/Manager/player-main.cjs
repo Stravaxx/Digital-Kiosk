@@ -23,7 +23,7 @@ const {
 const { escapeHtml, installNavigationGuards } = require('./navigation-security.cjs');
 const { resolvePlayerRequestOrigin } = require('./player-origin.cjs');
 const {
-  getPlayerWindowBounds,
+  getPlayerWindowOptions,
   startPlayerWindow,
 } = require('./player-window-startup.cjs');
 const { playerShortcuts, playerShortcutHelpText } = require('./player-shortcuts.cjs');
@@ -693,12 +693,13 @@ async function createPlayerWindow() {
   const config = readConfig();
   const kioskMode = process.env.DIGITAL_KIOSK_PLAYER_KIOSK === '1';
   const launchFullscreen = config.launchFullscreen || kioskMode;
-  const windowBounds = getPlayerWindowBounds(
+  const windowOptions = getPlayerWindowOptions({
+    kioskMode,
     launchFullscreen,
-    launchFullscreen ? screen.getPrimaryDisplay().bounds : undefined,
-  );
+    displayBounds: launchFullscreen ? screen.getPrimaryDisplay().bounds : undefined,
+  });
   playerWindow = new BrowserWindow({
-    ...windowBounds,
+    ...windowOptions,
     show: false,
     icon: loadAppIcon(),
     backgroundColor: '#000000',

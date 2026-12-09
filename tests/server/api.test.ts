@@ -155,7 +155,7 @@ describe("Digital Kiosk API v2", () => {
     expect(app.printRoutes()).toMatch(/ws-ticket \(POST\)/)
     const health = await app.inject({ method: "GET", url: "/api/health" })
     expect(health.statusCode).toBe(200)
-    expect(health.json()).toMatchObject({ ok: true, version: "2.0.2" })
+    expect(health.json()).toMatchObject({ ok: true, version: "2.0.3" })
     const unauthenticatedRealtimeTicket = await app.inject({
       method: "POST",
       url: "/api/player/ws-ticket",
@@ -1151,7 +1151,7 @@ describe("Digital Kiosk API v2", () => {
       })
       expect(unavailable.statusCode).toBe(200)
       expect(unavailable.json()).toMatchObject({
-        applicationVersion: "2.0.2",
+        applicationVersion: "2.0.3",
         github: null,
         githubUnavailableReason: expect.stringContaining("GitHub"),
       })
@@ -1166,7 +1166,7 @@ describe("Digital Kiosk API v2", () => {
       })
       expect(response.statusCode).toBe(200)
       expect(response.json()).toMatchObject({
-        applicationVersion: "2.0.2",
+        applicationVersion: "2.0.3",
         github: {
           stars: 12,
           forks: 3,
@@ -1504,10 +1504,10 @@ describe("Digital Kiosk API v2", () => {
       publicKey: publicKey.export({ type: "spki", format: "pem" }).toString(),
     }
     const payload = {
-      version: "2.0.3",
+      version: "2.0.4",
       publishedAt: new Date(Date.now() - 60_000).toISOString(),
       expiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
-      downloadUrl: "https://updates.example.test/digital-kiosk-2.0.3.zip",
+      downloadUrl: "https://updates.example.test/digital-kiosk-2.0.4.zip",
       sha256: "a".repeat(64),
       releaseNotes:
         "<h2>Nouveautés</h2><script>unsafe()</script><p>Correction</p>",
@@ -1564,11 +1564,11 @@ describe("Digital Kiosk API v2", () => {
       expect(result.statusCode).toBe(200)
       expect(result.json()).toMatchObject({
         signatureVerified: true,
-        currentVersion: "2.0.2",
+        currentVersion: "2.0.3",
         isUpdateAvailable: true,
         installAvailable: false,
         candidate: {
-          version: "2.0.3",
+          version: "2.0.4",
           releaseNotes: "<h2>Nouveautés</h2><p>Correction</p>",
         },
       })
@@ -1595,7 +1595,7 @@ describe("Digital Kiosk API v2", () => {
       })
       expect(olderResult.statusCode).toBe(200)
       expect(olderResult.json()).toMatchObject({
-        currentVersion: "2.0.2",
+        currentVersion: "2.0.3",
         isUpdateAvailable: false,
         installAvailable: false,
       })

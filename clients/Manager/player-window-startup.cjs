@@ -1,13 +1,15 @@
 const DEFAULT_PLAYER_WINDOW_BOUNDS = Object.freeze({ width: 1280, height: 800 })
 
-function getPlayerWindowBounds(launchFullscreen, displayBounds) {
-  if (!launchFullscreen) return { ...DEFAULT_PLAYER_WINDOW_BOUNDS }
-  return {
-    x: displayBounds.x,
-    y: displayBounds.y,
-    width: displayBounds.width,
-    height: displayBounds.height,
-  }
+function getPlayerWindowOptions({ kioskMode, launchFullscreen, displayBounds }) {
+  const bounds = launchFullscreen
+    ? {
+        x: displayBounds.x,
+        y: displayBounds.y,
+        width: displayBounds.width,
+        height: displayBounds.height,
+      }
+    : { ...DEFAULT_PLAYER_WINDOW_BOUNDS }
+  return { ...bounds, frame: !kioskMode }
 }
 
 async function startPlayerWindow({
@@ -60,4 +62,4 @@ async function startPlayerWindow({
   }
 }
 
-module.exports = { getPlayerWindowBounds, startPlayerWindow }
+module.exports = { getPlayerWindowOptions, startPlayerWindow }
