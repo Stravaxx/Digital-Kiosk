@@ -2,6 +2,7 @@
   "appId": "com.stravaxx.dkserver",
   "productName": "DK Server",
   "directories": {
+    "app": ".electron-build/admin",
     "output": "release/admin",
     "buildResources": "public/branding"
   },
@@ -46,6 +47,7 @@
     }
   ],
   "asar": true,
+  "npmRebuild": false,
   "win": {
     "icon": "public/branding/kiosk-icon.ico",
     "target": [

@@ -2,6 +2,7 @@
   "appId": "com.stravaxx.dkplayer",
   "productName": "DK Player",
   "directories": {
+    "app": ".electron-build/player",
     "output": "release/player",
     "buildResources": "public/branding"
   },

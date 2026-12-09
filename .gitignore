@@ -212,6 +212,7 @@ vite.config.ts.timestamp-*
 /dist/
 /build/
 /.build/
+.electron-build/
 **/build/
 /server-dist/
 /data/
