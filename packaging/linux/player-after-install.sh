@@ -5,7 +5,7 @@ cat > /usr/bin/dk-player-kiosk <<'PLAYER_LAUNCHER'
 #!/bin/sh
 set -eu
 
-player=/usr/bin/dk-player
+player="/opt/DK Player/dk-player"
 if [ ! -x "$player" ]; then
   echo "DK Player executable not found at $player." >&2
   exit 127
