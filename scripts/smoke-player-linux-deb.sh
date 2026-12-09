@@ -3,6 +3,7 @@ set -euo pipefail
 
 deb_path="$(realpath "${1:?Usage: smoke-player-linux-deb.sh <package.deb>}")"
 package_arch="$(dpkg-deb --field "$deb_path" Architecture)"
+package_name="$(dpkg-deb --field "$deb_path" Package)"
 if [[ "$package_arch" != "arm64" ]]; then
   echo "::error::Expected an arm64 package, found '$package_arch'."
   exit 1
@@ -10,12 +11,18 @@ fi
 
 sudo apt-get install -y xvfb
 sudo apt install -y "$deb_path"
+player_binary="$(dpkg-query --listfiles "$package_name" | awk '$0 ~ /\/dk-player$/ { print; exit }')"
+if [[ -z "$player_binary" || ! -x "$player_binary" ]]; then
+  echo "::error::Packaged dk-player executable not found for '$package_name'."
+  dpkg-query --listfiles "$package_name"
+  exit 1
+fi
 
-xvfb-run -a bash -euo pipefail <<'SMOKE'
+PLAYER_BINARY="$player_binary" xvfb-run -a bash -euo pipefail <<'SMOKE'
 log_file="$RUNNER_TEMP/player-arm64-smoke.log"
 targets_file="$RUNNER_TEMP/player-arm64-targets.json"
 port=9227
-/usr/bin/dk-player --disable-gpu --remote-debugging-port="$port" >"$log_file" 2>&1 &
+"$PLAYER_BINARY" --disable-gpu --remote-debugging-port="$port" >"$log_file" 2>&1 &
 app_pid=$!
 trap 'kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true' EXIT
 
