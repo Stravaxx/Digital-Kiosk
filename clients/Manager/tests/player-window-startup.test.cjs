@@ -12,14 +12,17 @@ test("kiosk Player window uses primary display bounds without a frame", () => {
       launchFullscreen: true,
       displayBounds: { x: 0, y: 0, width: 1920, height: 1080 },
     }),
-    { x: 0, y: 0, width: 1920, height: 1080, frame: false },
+    {
+      bounds: { x: 0, y: 0, width: 1921, height: 1081 },
+      frame: false,
+    },
   )
   assert.deepEqual(
     getPlayerWindowOptions({
       kioskMode: false,
       launchFullscreen: false,
     }),
-    { width: 1280, height: 800, frame: true },
+    { bounds: { width: 1280, height: 800 }, frame: true },
   )
 })
 

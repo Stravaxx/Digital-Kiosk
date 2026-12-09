@@ -9,7 +9,12 @@ function getPlayerWindowOptions({ kioskMode, launchFullscreen, displayBounds }) 
         height: displayBounds.height,
       }
     : { ...DEFAULT_PLAYER_WINDOW_BOUNDS }
-  return { ...bounds, frame: !kioskMode }
+  if (kioskMode) {
+    // Electron's Linux fullscreen window leaves one pixel uncovered at each edge.
+    bounds.width += 1
+    bounds.height += 1
+  }
+  return { bounds, frame: !kioskMode }
 }
 
 async function startPlayerWindow({
