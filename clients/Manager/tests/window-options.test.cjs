@@ -86,6 +86,7 @@ test("Admin package publishes Electron update metadata to the project releases",
 })
 
 test("Player package includes the startup and navigation modules", () => {
+  assert.equal(playerPackage.npmRebuild, false)
   assert.ok(
     playerPackage.files.includes("clients/Manager/navigation-security.cjs"),
     "missing packaged navigation security module",
