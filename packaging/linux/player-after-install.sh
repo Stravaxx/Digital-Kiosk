@@ -18,6 +18,11 @@ fi
 
 export DIGITAL_KIOSK_PLAYER_KIOSK=1
 if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  if [ -n "${DISPLAY:-}" ]; then
+    xset s off
+    xset s noblank
+    xset -dpms
+  fi
   exec "$player" "$@"
 fi
 
@@ -45,7 +50,7 @@ case "$console_tty" in
     ;;
 esac
 
-exec xinit "$player" "$@" -- :0 "vt$virtual_terminal" -keeptty -nolisten tcp
+exec xinit /bin/sh -c 'set -eu; xset s off; xset s noblank; xset -dpms; exec "$@"' dk-player-kiosk "$player" "$@" -- :0 "vt$virtual_terminal" -keeptty -nolisten tcp
 PLAYER_LAUNCHER
 
 chmod 0755 /usr/bin/dk-player-kiosk

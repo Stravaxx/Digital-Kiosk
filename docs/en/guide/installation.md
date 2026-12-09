@@ -103,9 +103,10 @@ dk-player-kiosk
 
 It launches the DK Player Electron app fullscreen. If no graphical session is
 already active, it starts a minimal Xorg session with `xinit`; no desktop
-environment, Cage, or separately installed Chromium is required. `xserver-xorg`
-and `xinit` are installed as Debian package dependencies. The Player keeps its
-network server discovery.
+environment, Cage, or separately installed Chromium is required. `xserver-xorg`,
+`xinit`, and `x11-xserver-utils` are installed as Debian package dependencies.
+The launcher disables the screen saver and DPMS while running to prevent the
+display from turning off.
 
 Run this command from the machine's local console, not over SSH or as a
 background service without a user/TTY session. A connected display, working

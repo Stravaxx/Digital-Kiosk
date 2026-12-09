@@ -111,7 +111,9 @@ Le lanceur exécute l'application DK Player Electron en plein écran. S'il n'y a
 pas déjà de session graphique, il démarre une session Xorg minimale avec
 `xinit`; aucun environnement de bureau, Cage ou navigateur Chromium séparé
 n'est requis. `xserver-xorg` et `xinit` sont installés comme dépendances du
-paquet Debian. L'application conserve sa détection du serveur sur le réseau.
+paquet Debian, avec `x11-xserver-utils` pour contrôler l'économiseur d'écran et
+DPMS. Le lanceur désactive ces fonctions pendant son exécution pour éviter
+l'extinction de l'écran.
 Sur Raspberry Pi OS Lite, lancer `dk-player-kiosk` depuis la console locale
 après connexion. Le paquet n'active pas l'ouverture de session automatique ni
 le démarrage du Player au boot. Le CI vérifie l'architecture ARM64 et lance

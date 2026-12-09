@@ -90,7 +90,8 @@
       "libuuid1",
       "libsecret-1-0",
       "xserver-xorg",
-      "xinit"
+      "xinit",
+      "x11-xserver-utils"
     ],
     "afterInstall": "packaging/linux/player-after-install.sh",
     "afterRemove": "packaging/linux/player-after-remove.sh",
