@@ -4,7 +4,13 @@ const https = require('https');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
-const { formatLogLine, parseLogLine } = require('./logging.cjs');
+const {
+  appendLogOutputTail,
+  formatLogLine,
+  formatLogMessage,
+  formatProcessExitDetails,
+  parseLogLine,
+} = require('./logging.cjs');
 const { escapeHtml, installNavigationGuards } = require('./navigation-security.cjs');
 const { resolvePlayerRequestOrigin } = require('./player-origin.cjs');
 const { startPlayerWindow } = require('./player-window-startup.cjs');
@@ -21,6 +27,7 @@ let playerBackend = null;
 let playerBackendConfig = null;
 let playerBackendPort = null;
 let playerBackendStarting = null;
+const intentionallyStoppedBackends = new WeakSet();
 
 function getPlayerLogPath() {
   return path.join(app.getPath('userData'), 'player-runtime.log');
@@ -73,10 +80,8 @@ function registerPlayerShortcut(accelerator, callback) {
 
 function writeBackendLog(line, fallbackLevel) {
   if (!line) return;
-  process.stdout.write(`${formatLogLine(
-    parseLogLine(line, fallbackLevel, 'player.backend'),
-    Boolean(process.stdout.isTTY),
-  )}\n`);
+  const record = parseLogLine(line, fallbackLevel, 'player.backend');
+  writePlayerLog(record.level, formatLogMessage(record), record.source);
 }
 
 function sanitizeInstanceId(instanceId) {
@@ -153,7 +158,9 @@ async function stopPlayerBackend() {
   playerBackendConfig = null;
   playerBackendPort = null;
   playerBackendStarting = null;
-  if (!backend || backend.exitCode !== null) return;
+  if (!backend) return;
+  intentionallyStoppedBackends.add(backend);
+  if (backend.exitCode !== null) return;
   await new Promise((resolve) => {
     backend.once('close', resolve);
     backend.kill('SIGTERM');
@@ -171,8 +178,11 @@ async function startPlayerBackend(apiBase, instanceId, allowedOrigins) {
   const backendPath = app.isPackaged
     ? path.join(process.resourcesPath, 'app.asar.unpacked', 'clients', 'player', 'server', 'player-backend.mjs')
     : path.join(projectRoot, 'clients', 'player', 'server', 'player-backend.mjs');
+  const backendCwd = app.isPackaged ? process.resourcesPath : projectRoot;
+  const backendDataDir = path.join(getPlayerStateDir(), `backend-${sanitizeInstanceId(instanceId)}`);
+  const playerDistDir = path.join(projectRoot, 'clients', 'player', 'dist');
   const backend = spawn(process.execPath, [backendPath], {
-    cwd: app.isPackaged ? process.resourcesPath : projectRoot,
+    cwd: backendCwd,
     env: {
       ...process.env,
       DIGITAL_KIOSK_SERVER_URL: apiBase,
@@ -181,36 +191,59 @@ async function startPlayerBackend(apiBase, instanceId, allowedOrigins) {
       PLAYER_BACKEND_PORT: '0',
       PLAYER_DISPLAY_PORT: '0',
       PLAYER_BACKEND_ALLOWED_ORIGINS: allowedOrigins,
-      PLAYER_DIST_DIR: path.join(projectRoot, 'clients', 'player', 'dist'),
-      PLAYER_DATA_DIR: path.join(getPlayerStateDir(), `backend-${sanitizeInstanceId(instanceId)}`),
+      PLAYER_DIST_DIR: playerDistDir,
+      PLAYER_DATA_DIR: backendDataDir,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   playerBackend = backend;
   playerBackendConfig = configKey;
-  writePlayerLog('info', 'Démarrage du Backend Lecteur.', 'player.backend');
+  const startedAt = Date.now();
+  writePlayerLog(
+    'info',
+    `Démarrage du Backend Lecteur (exécutable=${process.execPath}; script=${backendPath}; répertoire=${backendCwd}; données=${backendDataDir}; ressources=${playerDistDir}; plateforme=${process.platform}/${process.arch}).`,
+    'player.backend',
+  );
 
   playerBackendStarting = new Promise((resolve, reject) => {
     let pending = '';
     let pendingError = '';
+    let stdoutTail = '';
+    let stderrTail = '';
     let settled = false;
+    let readyState = false;
     const timeout = setTimeout(() => {
       if (settled) return;
       settled = true;
-      reject(new Error('Délai dépassé au démarrage du Backend Lecteur.'));
+      reject(new Error(
+        `Délai dépassé au démarrage du Backend Lecteur (${formatProcessExitDetails({
+          code: backend.exitCode,
+          signal: backend.signalCode,
+          stdout: stdoutTail,
+          stderr: stderrTail,
+        })}).`,
+      ));
       backend.kill('SIGTERM');
     }, 10000);
 
     const ready = (port) => {
       if (settled) return;
       settled = true;
+      readyState = true;
       clearTimeout(timeout);
       playerBackendPort = port;
+      writePlayerLog(
+        'info',
+        `Backend Lecteur prêt (port=${port}; durée=${Date.now() - startedAt} ms).`,
+        'player.backend',
+      );
       resolve(port);
     };
 
     backend.stdout.on('data', (chunk) => {
-      pending += chunk.toString();
+      const output = chunk.toString();
+      stdoutTail = appendLogOutputTail(stdoutTail, output);
+      pending += output;
       const lines = pending.split(/\r?\n/);
       pending = lines.pop() || '';
       for (const line of lines) {
@@ -223,7 +256,9 @@ async function startPlayerBackend(apiBase, instanceId, allowedOrigins) {
       }
     });
     backend.stderr.on('data', (chunk) => {
-      pendingError += chunk.toString();
+      const output = chunk.toString();
+      stderrTail = appendLogOutputTail(stderrTail, output);
+      pendingError += output;
       const lines = pendingError.split(/\r?\n/);
       pendingError = lines.pop() || '';
       for (const line of lines) writeBackendLog(line, 'error');
@@ -232,26 +267,44 @@ async function startPlayerBackend(apiBase, instanceId, allowedOrigins) {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      writePlayerLog('error', error.message, 'player.backend');
-      reject(error);
+      const detailedError = new Error(
+        `Impossible de lancer le Backend Lecteur (exécutable=${process.execPath}; script=${backendPath}; répertoire=${backendCwd}): ${error.message}`,
+        { cause: error },
+      );
+      writePlayerLog('error', detailedError.message, 'player.backend');
+      reject(detailedError);
     });
-    backend.once('close', (code) => {
+    backend.once('close', (code, signal) => {
       if (pending) writeBackendLog(pending, 'info');
       if (pendingError) writeBackendLog(pendingError, 'error');
+      const exitDetails = formatProcessExitDetails({
+        code,
+        signal,
+        stdout: stdoutTail,
+        stderr: stderrTail,
+      });
+      if (playerBackend === backend) {
+        playerBackend = null;
+        playerBackendConfig = null;
+        playerBackendPort = null;
+        playerBackendStarting = null;
+      }
+      if (readyState && intentionallyStoppedBackends.has(backend)) return;
+      if (readyState) {
+        writePlayerLog(
+          'error',
+          `Le Backend Lecteur s’est arrêté après son démarrage (${exitDetails}; durée=${Date.now() - startedAt} ms).`,
+          'player.backend',
+        );
+        return;
+      }
       if (settled) {
-        if (playerBackend === backend) {
-          playerBackend = null;
-          playerBackendConfig = null;
-          playerBackendPort = null;
-          playerBackendStarting = null;
-        }
         return;
       }
       settled = true;
       clearTimeout(timeout);
-      const detail = pendingError.trim().slice(-2000);
       const error = new Error(
-        `Le Backend Lecteur s’est arrêté au démarrage (${code ?? 'signal'}).${detail ? ` ${detail}` : ''}`,
+        `Le Backend Lecteur s’est arrêté au démarrage (${exitDetails}; durée=${Date.now() - startedAt} ms).`,
       );
       writePlayerLog('error', error.message, 'player.backend');
       reject(error);
@@ -260,7 +313,6 @@ async function startPlayerBackend(apiBase, instanceId, allowedOrigins) {
 
   try {
     const readyPort = await playerBackendStarting;
-    writePlayerLog('info', 'Backend Lecteur prêt.', 'player.backend');
     return readyPort;
   } catch (error) {
     if (playerBackend === backend) {

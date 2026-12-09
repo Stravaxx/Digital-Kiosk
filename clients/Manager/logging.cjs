@@ -24,6 +24,7 @@ const LEVEL_COLORS = {
   success: "\u001b[32m",
 }
 
+const PROCESS_OUTPUT_LIMIT = 8192
 const SENSITIVE_KEY =
   /^(?:access[_-]?token|refresh[_-]?token|token|secret|password|authorization|api[_-]?key)$/i
 
@@ -51,6 +52,27 @@ function sanitizeLogText(value) {
     )
 }
 
+function appendLogOutputTail(current, value) {
+  const output = Buffer.isBuffer(value) ? value.toString() : String(value ?? "")
+  return `${current}${output}`.slice(-PROCESS_OUTPUT_LIMIT)
+}
+
+function formatProcessExitDetails({ code, signal, stdout, stderr }) {
+  const details = [`code=${code ?? "unknown"}`]
+  if (signal) details.push(`signal=${signal}`)
+  for (const [name, output] of [
+    ["stdout", stdout],
+    ["stderr", stderr],
+  ]) {
+    const tail = String(output ?? "")
+      .trim()
+      .replace(/\r?\n/g, " | ")
+      .replace(/\s{2,}/g, " ")
+    if (tail) details.push(`${name}=${tail}`)
+  }
+  return details.join("; ")
+}
+
 function sanitizeLogDetails(value) {
   if (Array.isArray(value)) return value.map(sanitizeLogDetails)
   if (value && typeof value === "object") {
@@ -62,6 +84,13 @@ function sanitizeLogDetails(value) {
     )
   }
   return typeof value === "string" ? sanitizeLogText(value) : value
+}
+
+function formatLogMessage(record) {
+  const message = String(record.message ?? "")
+  return record.details
+    ? `${message} ${JSON.stringify(sanitizeLogDetails(record.details))}`
+    : message
 }
 
 function formatLogTimestamp(value = Date.now()) {
@@ -144,8 +173,11 @@ function formatLogLine(record, color = false) {
 }
 
 module.exports = {
+  appendLogOutputTail,
   formatLogLine,
+  formatLogMessage,
   formatLogTimestamp,
+  formatProcessExitDetails,
   normalizeLogLevel,
   parseLogLine,
   sanitizeLogDetails,

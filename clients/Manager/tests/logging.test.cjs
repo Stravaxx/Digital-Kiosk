@@ -4,13 +4,52 @@ const path = require("node:path")
 const adminPackage = require(path.join(__dirname, "../../../electron-builder.admin.json"))
 const playerPackage = require(path.join(__dirname, "../../../electron-builder.player.json"))
 const {
+  appendLogOutputTail,
   formatLogLine,
+  formatLogMessage,
   formatLogTimestamp,
+  formatProcessExitDetails,
   normalizeLogLevel,
   parseLogLine,
   sanitizeLogDetails,
   sanitizeLogText,
 } = require("../logging.cjs")
+
+test("keeps bounded process output tails and formats exit diagnostics", () => {
+  assert.equal(appendLogOutputTail("previous", " output"), "previous output")
+  const truncated = appendLogOutputTail("x".repeat(8190), "abcd")
+  assert.equal(truncated.length, 8192)
+  assert.ok(truncated.endsWith("abcd"))
+  assert.equal(
+    formatProcessExitDetails({
+      code: 1,
+      signal: "SIGTERM",
+      stdout: "backend starting\nlast stdout line\n",
+      stderr: "Error: startup failed\n  at backend.mjs:10",
+    }),
+    "code=1; signal=SIGTERM; stdout=backend starting | last stdout line; stderr=Error: startup failed | at backend.mjs:10",
+  )
+  assert.doesNotMatch(
+    formatLogLine({
+      timestamp: 0,
+      level: "error",
+      source: "player.backend",
+      message: formatProcessExitDetails({
+        code: 1,
+        stderr: "Backend failed: token=private-value",
+      }),
+    }),
+    /private-value/,
+  )
+  assert.equal(
+    formatLogMessage(
+      parseLogLine(
+        '{"msg":"Backend failed","requestId":"req-1","token":"private-value"}',
+      ),
+    ),
+    'Backend failed {"requestId":"req-1","token":"[REDACTED]"}',
+  )
+})
 
 test("includes the main process logging module in the Admin package", () => {
   assert.ok(adminPackage.files.includes("clients/Manager/logging.cjs"))
