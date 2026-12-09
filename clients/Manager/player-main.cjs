@@ -1,4 +1,13 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, nativeImage, safeStorage, shell } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  safeStorage,
+  screen,
+  shell,
+} = require('electron');
 const http = require('http');
 const https = require('https');
 const path = require('path');
@@ -13,7 +22,10 @@ const {
 } = require('./logging.cjs');
 const { escapeHtml, installNavigationGuards } = require('./navigation-security.cjs');
 const { resolvePlayerRequestOrigin } = require('./player-origin.cjs');
-const { startPlayerWindow } = require('./player-window-startup.cjs');
+const {
+  getPlayerWindowBounds,
+  startPlayerWindow,
+} = require('./player-window-startup.cjs');
 const { playerShortcuts, playerShortcutHelpText } = require('./player-shortcuts.cjs');
 
 const projectRoot = path.resolve(__dirname, '../..');
@@ -681,9 +693,12 @@ async function createPlayerWindow() {
   const config = readConfig();
   const kioskMode = process.env.DIGITAL_KIOSK_PLAYER_KIOSK === '1';
   const launchFullscreen = config.launchFullscreen || kioskMode;
+  const windowBounds = getPlayerWindowBounds(
+    launchFullscreen,
+    launchFullscreen ? screen.getPrimaryDisplay().bounds : undefined,
+  );
   playerWindow = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    ...windowBounds,
     show: false,
     icon: loadAppIcon(),
     backgroundColor: '#000000',

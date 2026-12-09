@@ -1,6 +1,17 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
-const { startPlayerWindow } = require("../player-window-startup.cjs")
+const {
+  getPlayerWindowBounds,
+  startPlayerWindow,
+} = require("../player-window-startup.cjs")
+
+test("fullscreen Player bounds use the primary display size", () => {
+  assert.deepEqual(
+    getPlayerWindowBounds(true, { x: 0, y: 0, width: 1920, height: 1080 }),
+    { x: 0, y: 0, width: 1920, height: 1080 },
+  )
+  assert.deepEqual(getPlayerWindowBounds(false), { width: 1280, height: 800 })
+})
 
 function createWindow() {
   const loadedUrls = []
