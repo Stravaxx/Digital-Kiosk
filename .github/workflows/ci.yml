@@ -315,6 +315,16 @@ jobs:
           $env:DK_ELECTRON_PACKAGED_APP = $appPath
           npm run test:electron:packaged
 
+      - name: Smoke test packaged Windows Player backend
+        shell: pwsh
+        run: |
+          $appPath = Join-Path $PWD "release/player/win-unpacked"
+          if (-not (Test-Path -LiteralPath $appPath -PathType Container)) {
+            throw "Packaged Windows DK Player directory not found: $appPath"
+          }
+          $env:DK_ELECTRON_PACKAGED_PLAYER_APP = $appPath
+          npm run test:electron:packaged:player
+
       - name: Upload Windows desktop packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -405,6 +415,75 @@ jobs:
             release/admin/*.blockmap
             release/player/*.AppImage
             release/player/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop-linux-arm64:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux packaging and smoke-test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            fakeroot \
+            libsecret-1-dev \
+            pkg-config \
+            python3 \
+            xvfb
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Download Node headers for native dependencies
+        shell: bash
+        run: |
+          echo "NODE_GYP_NODEDIR=$(bash scripts/download-node-gyp-headers.sh)" >> "$GITHUB_ENV"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9.15.9
+
+      - name: Install dependencies
+        shell: bash
+        run: npm_config_nodedir="$NODE_GYP_NODEDIR" npm ci --legacy-peer-deps
+
+      - name: Install Player dependencies
+        working-directory: clients/player
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Electron package tests
+        run: npm run test:electron
+
+      - name: Build Linux ARM64 Player package
+        run: npm run package:player:linux:arm64
+
+      - name: Verify and launch Debian package
+        shell: bash
+        run: |
+          DEB_PATH="$(find release/player -maxdepth 1 -type f -name 'DK-Player-*-arm64.deb' -print -quit)"
+          if [ -z "$DEB_PATH" ]; then
+            echo "::error::Linux ARM64 Player .deb was not produced."
+            exit 1
+          fi
+          bash scripts/smoke-player-linux-deb.sh "$DEB_PATH"
+
+      - name: Upload Linux ARM64 Player package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: electron-linux-arm64-player
+          path: release/player/DK-Player-*-arm64.deb
           if-no-files-found: error
           retention-days: 7
 

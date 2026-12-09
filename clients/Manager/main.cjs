@@ -9,6 +9,8 @@ const {
 } = require("electron")
 const path = require("path")
 const fs = require("fs")
+const { networkInterfaces } = require("node:os")
+const { getPrivateIpv4Origins } = require("./server-network.cjs")
 const { randomBytes } = require("crypto")
 const { spawn } = require("child_process")
 const { pathToFileURL } = require("node:url")
@@ -820,6 +822,7 @@ function startServer() {
   ensureWritableRuntimeData()
   stoppingServer = false
   clearRestartTimer()
+  const packagedPort = process.env.PORT || "4173"
 
   appendLog("info", "server.control", "Démarrage du serveur.", {
     command: config.serverCommand,
@@ -833,9 +836,19 @@ function startServer() {
       ? {
           ELECTRON_RUN_AS_NODE: "1",
           NODE_ENV: "production",
-          HOST: "127.0.0.1",
-          PORT: process.env.PORT || "4173",
-          PUBLIC_ORIGIN: `http://127.0.0.1:${process.env.PORT || "4173"}`,
+          HOST: process.env.DK_SERVER_HOST || "0.0.0.0",
+          PORT: packagedPort,
+          PUBLIC_ORIGIN:
+            process.env.PUBLIC_ORIGIN || `http://127.0.0.1:${packagedPort}`,
+          TRUSTED_ORIGINS: [
+            ...new Set([
+              ...String(process.env.TRUSTED_ORIGINS || "")
+                .split(",")
+                .map((origin) => origin.trim())
+                .filter(Boolean),
+              ...getPrivateIpv4Origins(packagedPort, networkInterfaces()),
+            ]),
+          ].join(","),
           COOKIE_SECURE: "false",
           DK_DATA_DIR: getRuntimeRoot(),
           DK_IMPORTS_DIR: path.join(getRuntimeRoot(), "imports"),

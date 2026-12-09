@@ -6,6 +6,7 @@ const os = require("node:os")
 const path = require("node:path")
 const { setTimeout: delay } = require("node:timers/promises")
 const { test } = require("node:test")
+const { getPrivateIpv4Origins } = require("../server-network.cjs")
 
 const packagedAppPath = process.env.DK_ELECTRON_PACKAGED_APP
 
@@ -101,9 +102,9 @@ async function fetchJson(url) {
   return { status: response.status, body: await response.json() }
 }
 
-async function isReady(url) {
+async function isReady(url, options = {}) {
   try {
-    const response = await fetch(url, { cache: "no-store" })
+    const response = await fetch(url, { cache: "no-store", ...options })
     return response.ok
   } catch (error) {
     if (["ECONNREFUSED", "ECONNRESET"].includes(error.cause?.code)) {
@@ -339,6 +340,15 @@ test("packaged Electron runtime controls, monitoring, logs, and Admin access", {
     await waitFor(async () => {
       return isReady(`${adminUrl}/api/readiness`)
     }, "the packaged server readiness endpoint")
+    const lanOrigin = getPrivateIpv4Origins(apiPort, os.networkInterfaces())[0]
+    assert.ok(lanOrigin, "The packaged runtime smoke host needs a private IPv4 interface.")
+    await waitFor(
+      () =>
+        isReady(`${lanOrigin}/api/readiness`, {
+          headers: { origin: lanOrigin },
+        }),
+      "the packaged server to accept LAN traffic and its private origin",
+    )
 
     const monitoring = await manager.evaluate(
       "window.desktopApi.getMonitoring()",

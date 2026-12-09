@@ -91,6 +91,6 @@
     ],
     "afterInstall": "packaging/linux/player-after-install.sh",
     "afterRemove": "packaging/linux/player-after-remove.sh",
-    "artifactName": "DK-Player-${version}.${ext}"
+    "artifactName": "DK-Player-${version}-${arch}.${ext}"
   }
 }

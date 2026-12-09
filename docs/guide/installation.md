@@ -75,6 +75,7 @@ npm run package:admin:linux
 npm run package:player:win
 npm run package:player:mac
 npm run package:player:linux
+npm run package:player:linux:arm64
 ```
 
 Les paquets sont placés sous `release/admin/` et `release/player/`. Les paquets
@@ -83,6 +84,18 @@ Apple. Ils ne sont pas notarisés et ne satisfont pas les exigences d'une
 distribution officielle Apple; Gatekeeper peut demander une autorisation
 explicite au premier lancement. Un artefact CI produit n'a pas nécessairement
 été lancé sur un appareil physique.
+
+Le serveur du paquet **DK Server** écoute sur les interfaces réseau privées;
+depuis un autre appareil du LAN, ouvrir `http://<IP-DU-PC>:4173`. Sous Windows,
+autoriser DK Server dans le Pare-feu Windows pour le profil **Réseau privé** si
+l'accès est bloqué. Pour revenir à une écoute locale seulement, définir
+`DK_SERVER_HOST=127.0.0.1` avant de lancer l'application.
+
+La commande `package:player:linux:arm64` produit uniquement un `.deb` ARM64,
+conçu pour Raspberry Pi OS Lite 64 bits (Bookworm) et les systèmes Debian
+compatibles. Vérifier `dpkg --print-architecture` (`arm64` attendu), puis
+installer depuis le dossier du paquet avec
+`sudo apt install ./DK-Player-*-arm64.deb`.
 
 ### Player Debian sans environnement de bureau
 
@@ -99,6 +112,11 @@ pas déjà de session graphique, il démarre une session Xorg minimale avec
 `xinit`; aucun environnement de bureau, Cage ou navigateur Chromium séparé
 n'est requis. `xserver-xorg` et `xinit` sont installés comme dépendances du
 paquet Debian. L'application conserve sa détection du serveur sur le réseau.
+Sur Raspberry Pi OS Lite, lancer `dk-player-kiosk` depuis la console locale
+après connexion. Le paquet n'active pas l'ouverture de session automatique ni
+le démarrage du Player au boot. Le CI vérifie l'architecture ARM64 et lance
+l'application sous X virtuel; cela ne remplace pas un essai sur un Raspberry Pi
+réel, notamment pour l'affichage HDMI, le GPU et le décodage vidéo.
 
 Cette commande doit être lancée depuis la console de la machine, pas depuis
 SSH ni comme service lancé sans session utilisateur/TTY. Un écran connecté,

@@ -15,6 +15,7 @@
   ],
   "files": [
     "clients/Manager/main.cjs",
+    "clients/Manager/server-network.cjs",
     "clients/Manager/update-manager.cjs",
     "clients/Manager/logging.cjs",
     "clients/Manager/navigation-security.cjs",

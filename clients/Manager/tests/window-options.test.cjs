@@ -53,6 +53,7 @@ test("Admin package declares an available branded icon for each desktop platform
 test("Admin package includes its main-process modules", () => {
   for (const file of [
     "clients/Manager/main.cjs",
+    "clients/Manager/server-network.cjs",
     "clients/Manager/update-manager.cjs",
     "clients/Manager/logging.cjs",
     "clients/Manager/navigation-security.cjs",
@@ -101,6 +102,8 @@ test("Player package includes the startup and navigation modules", () => {
 
 test("Debian Player package installs the CLI kiosk launcher and Xorg dependencies", () => {
   assert.equal(playerPackage.linux.executableName, "dk-player")
+  assert.equal(playerPackage.deb.artifactName, "DK-Player-${version}-${arch}.${ext}")
+  assert.ok(playerPackage.linux.target.includes("deb"))
   assert.ok(playerPackage.deb.depends.includes("libgtk-3-0"))
   assert.ok(playerPackage.deb.depends.includes("libnss3"))
   assert.ok(playerPackage.deb.depends.includes("xserver-xorg"))

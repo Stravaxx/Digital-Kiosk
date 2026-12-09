@@ -67,6 +67,7 @@ npm run package:admin:linux
 npm run package:player:win
 npm run package:player:mac
 npm run package:player:linux
+npm run package:player:linux:arm64
 ```
 
 Packages are written under `release/admin/` and `release/player/`. Project
@@ -75,6 +76,21 @@ certificate, but they are not notarized and do not meet official Apple
 distribution requirements. Gatekeeper may require explicit user approval on
 first launch. A CI-produced artifact has not necessarily been run on a
 physical device.
+
+The packaged **DK Server** listens on private network interfaces. From another
+device on the LAN, open `http://<PC-IP>:4173`. On Windows, allow DK Server
+through Windows Defender Firewall for the **Private network** profile if
+connections are blocked. To restrict it to local access, set
+`DK_SERVER_HOST=127.0.0.1` before launching the app.
+
+The `package:player:linux:arm64` command builds only an ARM64 `.deb`, intended
+for 64-bit Raspberry Pi OS (Bookworm) and compatible Debian systems. Verify
+`dpkg --print-architecture` reports `arm64`, then install it with
+`sudo apt install ./DK-Player-*-arm64.deb` from the directory containing the
+package. The package does not enable
+automatic login or start the Player at boot. CI verifies the package
+architecture and launches the installed app under a virtual X server; this
+does not replace testing HDMI, GPU, video codecs, and performance on a real Pi.
 
 ### Debian Player without a desktop environment
 
