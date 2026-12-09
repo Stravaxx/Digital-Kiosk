@@ -16,6 +16,7 @@ import {
   type ResourceEntity,
   type UserEntity,
 } from "./entities.js"
+import { DEFAULT_INSTANCE_ID } from "./instances.js"
 
 type JsonRecord = Record<string, unknown>
 type LegacySnapshot = {
@@ -173,6 +174,7 @@ function resource(
   const legacyId = text(record.id, `${kind}:${fallbackName}`)
   return {
     id: kind === "setting" ? legacyId : stableId(kind, legacyId, fallbackName),
+    instanceId: DEFAULT_INSTANCE_ID,
     kind,
     name: text(record.name || record.title, fallbackName).slice(0, 180),
     data: { ...data, legacyId },
@@ -546,9 +548,11 @@ function readV1SqliteSnapshot(path: string): Partial<LegacySnapshot> {
 
 export function loadV1Snapshot(
   jsonSnapshot: LegacySnapshot,
-  sqlitePath: string,
+  sqlitePath?: string,
 ): LegacySnapshot {
-  return mergeSnapshots(jsonSnapshot, readV1SqliteSnapshot(sqlitePath))
+  return sqlitePath
+    ? mergeSnapshots(jsonSnapshot, readV1SqliteSnapshot(sqlitePath))
+    : jsonSnapshot
 }
 
 function mergeSnapshots(
@@ -1079,23 +1083,51 @@ function defaultLegacyPath() {
     resolve(cwd, "database/system-db.json"),
     resolve(cwd, "../database/system-db.json"),
   ]
-  return candidates.find((path) => existsSync(path)) || candidates[0]
+  return candidates.find((path) => existsSync(path))
+}
+
+function defaultSqlitePath(sourcePath?: string) {
+  if (sourcePath) return resolve(dirname(sourcePath), "digital-signage.sqlite")
+  const cwd = process.cwd()
+  return [
+    resolve(cwd, "database/digital-signage.sqlite"),
+    resolve(cwd, "../database/digital-signage.sqlite"),
+  ].find((path) => existsSync(path))
 }
 
 async function runCli() {
-  const sourcePath = resolve(argument("--source") || defaultLegacyPath())
-  const jsonSnapshot = JSON.parse(
-    await (await import("node:fs/promises")).readFile(sourcePath, "utf8"),
-  ) as LegacySnapshot
-  const sqliteSource = resolve(
-    argument("--sqlite-source") ||
-      resolve(dirname(sourcePath), "digital-signage.sqlite"),
-  )
+  const explicitJsonSource = argument("--source")
+  const explicitSqliteSource = argument("--sqlite-source")
+  const sourcePath = explicitJsonSource
+    ? resolve(explicitJsonSource)
+    : explicitSqliteSource
+      ? undefined
+      : defaultLegacyPath()
+  const sqliteSource = explicitSqliteSource
+    ? resolve(explicitSqliteSource)
+    : defaultSqlitePath(sourcePath)
+  if (!sourcePath && !sqliteSource) {
+    throw new Error(
+      "Aucune source V1 trouvée. Fournissez --source ou --sqlite-source.",
+    )
+  }
+  if (explicitSqliteSource && !existsSync(sqliteSource!)) {
+    throw new Error(`Base SQLite V1 introuvable : ${sqliteSource}`)
+  }
+  const jsonSnapshot = sourcePath
+    ? (JSON.parse(
+        await (await import("node:fs/promises")).readFile(sourcePath, "utf8"),
+      ) as LegacySnapshot)
+    : {}
   const snapshot = loadV1Snapshot(jsonSnapshot, sqliteSource)
   const dryRun = isEnabled("--dry-run")
+  const sourceDirectoryBase =
+    sourcePath || sqliteSource
+      ? dirname(sourcePath || sqliteSource!)
+      : process.cwd()
   const sourceDirectory = resolve(
     argument("--assets-dir") ||
-      resolve(dirname(sourcePath), "../storage/assets"),
+      resolve(sourceDirectoryBase, "../storage/assets"),
   )
   let dataSource: DataSource | null = null
   let importsDirectory: string | undefined
@@ -1127,7 +1159,7 @@ async function runCli() {
       JSON.stringify(
         {
           direction: "V1.x -> V2.x",
-          source: basename(sourcePath),
+          source: basename(sourcePath || sqliteSource!),
           dryRun,
           imported: stats.imported,
           skipped: stats.skipped,

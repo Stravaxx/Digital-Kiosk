@@ -106,13 +106,18 @@ test("pairing targets include the configured server and every discovered server"
   )
 })
 
-test("central requests require HTTPS except for loopback development endpoints", () => {
+test("central requests require HTTPS except for private local network endpoints", () => {
   assert.doesNotThrow(() => assertSecureServerUrl("https://kiosk.example.com"))
   assert.doesNotThrow(() => assertSecureServerUrl("http://127.0.0.1:4173"))
-  assert.throws(
-    () => assertSecureServerUrl("http://192.168.1.40:4173"),
-    { status: 426 },
+  assert.doesNotThrow(() =>
+    assertSecureServerUrl("http://192.168.1.40:4173"),
   )
+  assert.doesNotThrow(() =>
+    assertSecureServerUrl("http://kiosk.local:4173"),
+  )
+  assert.throws(() => assertSecureServerUrl("http://kiosk.example.com"), {
+    status: 426,
+  })
 })
 
 test("pairing initializes every target and keeps tickets from reachable servers", async () => {

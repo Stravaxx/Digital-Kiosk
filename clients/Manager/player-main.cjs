@@ -679,6 +679,8 @@ function removePlayerIdentity(instanceId) {
 
 async function createPlayerWindow() {
   const config = readConfig();
+  const kioskMode = process.env.DIGITAL_KIOSK_PLAYER_KIOSK === '1';
+  const launchFullscreen = config.launchFullscreen || kioskMode;
   playerWindow = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -686,8 +688,8 @@ async function createPlayerWindow() {
     icon: loadAppIcon(),
     backgroundColor: '#000000',
     autoHideMenuBar: true,
-    fullscreen: false,
-    kiosk: process.env.DIGITAL_KIOSK_PLAYER_KIOSK === '1',
+    fullscreen: launchFullscreen,
+    kiosk: kioskMode,
     webPreferences: {
       partition: 'persist:digital-kiosk-player',
       preload: path.join(__dirname, 'preload-player.cjs'),
@@ -727,7 +729,7 @@ async function createPlayerWindow() {
 
   await startPlayerWindow({
     window,
-    config,
+    config: { ...config, launchFullscreen },
     resolvePlayerUrl: resolveConfiguredPlayerUrl,
     createFallbackPage,
     installNavigationGuards,

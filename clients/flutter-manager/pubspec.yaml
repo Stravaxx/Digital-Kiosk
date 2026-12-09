@@ -1,5 +1,5 @@
 name: digital_kiosk_manager
-version: 2.0.0+1
+version: 2.0.1+2
 publish_to: none
 
 environment:

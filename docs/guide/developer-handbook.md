@@ -97,6 +97,24 @@ production.
 | API TypeDoc partagée | `npm run docs:api` |
 | Validation locales | `npm run i18n:validate` |
 
+Pour migrer les anciennes réservations, l’import V1 accepte le fichier JSON
+historique (`ds.localEvents`) et/ou la base SQLite (`LocalCalendarEvent`). Faites
+d’abord un backup V2 et lancez une prévisualisation sans écriture :
+
+```bash
+npm run commands -- database import-v1 \
+  --source /chemin/vers/system-db.json \
+  --sqlite-source /chemin/vers/digital-signage.sqlite \
+  --assets-dir /chemin/vers/storage/assets \
+  --dry-run
+```
+
+La source SQLite peut être utilisée seule en omettant `--source`. Après contrôle
+des compteurs, relancez la même commande sans `--dry-run` pour importer. Les
+réservations sont reliées aux salles importées, les annulations sont conservées
+et l’import est idempotent. Sauvegardez la base et les médias avant toute
+exécution réelle.
+
 Les scripts `package:*` construisent les shells Electron pour la plateforme
 ciblée. Les builds iOS/macOS et installateurs Windows ont des exigences de
 signature/SDK décrites dans le guide d'[installation](installation).

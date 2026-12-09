@@ -646,6 +646,25 @@ class MobileSession extends ChangeNotifier {
     return _records(response);
   }
 
+  Future<Map<String, dynamic>> saveRoom({
+    String? id,
+    required String name,
+    required String number,
+    String location = '',
+    List<String> groupIds = const [],
+  }) =>
+      _authorizedRequest(
+        id == null ? 'POST' : 'PUT',
+        id == null ? '/api/rooms' : '/api/rooms/$id',
+        body: {
+          'name': name,
+          'number': number,
+          'location': location,
+          'groupIds': groupIds,
+        },
+        acceptedStatusCodes: const {200, 201},
+      );
+
   Future<List<Map<String, dynamic>>> loadMeetings({
     required DateTime from,
     required DateTime to,

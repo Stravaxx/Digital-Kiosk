@@ -629,11 +629,18 @@
   background: var(--calendar-surface);
 }
 
-.layout-renderer-preview .layout-calendar__room,
-.layout-renderer-preview .layout-calendar__hours {
+.layout-renderer-preview .layout-calendar__room {
   display: grid;
   gap: 2px;
   min-width: 0;
+}
+
+.layout-renderer-preview .layout-calendar__hours {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
 }
 
 .layout-renderer-preview .layout-calendar__room strong,
@@ -671,8 +678,13 @@
   border-color: var(--calendar-accent);
 }
 .layout-renderer-preview .layout-calendar__room-meeting.is-cancelled .layout-calendar__status,
-.layout-renderer-preview .layout-calendar__room-meeting.is-cancelled .layout-calendar__event {
+.layout-renderer-preview .layout-calendar__room-meeting.is-cancelled .layout-calendar__event,
+.layout-renderer-preview .layout-calendar__room-meeting.is-cancelled .layout-calendar__room strong {
   color: var(--calendar-danger);
+}
+
+.layout-renderer-preview .layout-calendar__room-meeting.is-cancelled {
+  background: color-mix(in srgb, var(--calendar-danger) 12%, var(--calendar-surface));
 }
 
 .layout-renderer-preview .layout-calendar__room-meeting.is-cancelled .layout-calendar__event {

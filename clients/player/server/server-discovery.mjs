@@ -12,10 +12,23 @@ export function assertSecureServerUrl(value) {
     host === "localhost" ||
     host === "::1" ||
     (isIP(host) === 4 && octets[0] === 127)
-  if (url.protocol === "https:" || (url.protocol === "http:" && loopback))
+  const privateIpv4 =
+    isIP(host) === 4 &&
+    (octets[0] === 10 ||
+      (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) ||
+      (octets[0] === 192 && octets[1] === 168) ||
+      (octets[0] === 169 && octets[1] === 254))
+  const privateIpv6 =
+    isIP(host) === 6 && (/^f[cd]/i.test(host) || /^fe[89ab]/i.test(host))
+  const localHostname = host.endsWith(".local")
+  if (
+    url.protocol === "https:" ||
+    (url.protocol === "http:" &&
+      (loopback || privateIpv4 || privateIpv6 || localHostname))
+  )
     return
   throw Object.assign(
-    new Error("HTTPS is required except for loopback development endpoints."),
+    new Error("HTTPS is required except for private local network endpoints."),
     { status: 426 },
   )
 }

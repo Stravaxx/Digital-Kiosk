@@ -35,6 +35,18 @@ Finder _newsNavigationIcon(WidgetTester tester) {
       .first;
 }
 
+Finder _roomsNavigationIcon(WidgetTester tester) {
+  final rail = find.byType(NavigationRail);
+  final navigation =
+      rail.evaluate().isNotEmpty ? rail : find.byType(NavigationBar);
+  return find
+      .descendant(
+        of: navigation,
+        matching: find.byIcon(Icons.meeting_room_outlined),
+      )
+      .first;
+}
+
 void main() {
   testWidgets('shows the mobile companion navigation',
       (WidgetTester tester) async {
@@ -54,7 +66,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('renders the mobile Screens page without layout errors',
+  testWidgets('renders mobile Screens and Rooms pages without layout errors',
       (WidgetTester tester) async {
     TestWidgetsFlutterBinding.ensureInitialized()
       ..platformDispatcher.localeTestValue = const Locale('fr', 'FR')
@@ -115,6 +127,18 @@ void main() {
       requestPaths.where((path) => path == '/api/screens').length,
       greaterThan(screenLoadsBeforeRefresh),
     );
+    await tester.tap(_roomsNavigationIcon(tester));
+    await tester.pumpAndSettle();
+    expect(find.text('Aucune salle.'), findsOneWidget);
+    expect(find.text('Ajouter une salle'), findsOneWidget);
+    expect(requestPaths, contains('/api/rooms'));
+    await tester.tap(find.text('Ajouter une salle'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nom de la salle'), findsOneWidget);
+    expect(find.text('Numéro de salle'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNWidgets(3));
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     session.dispose();
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));

@@ -127,6 +127,7 @@ export async function registerSchedulingRoutes(app: FastifyInstance) {
       updatedAt: now,
     }
     await records.save(record)
+    app.realtime.publish(instanceId, "calendar")
     await audit(
       request,
       existing ? "update" : "create",
@@ -163,6 +164,7 @@ export async function registerSchedulingRoutes(app: FastifyInstance) {
     existing.version += 1
     existing.updatedAt = new Date()
     await records.save(existing)
+    app.realtime.publish(instanceId, "calendar")
     await audit(request, "update", "room", id, "success")
     return { record: existing }
   })
@@ -181,6 +183,7 @@ export async function registerSchedulingRoutes(app: FastifyInstance) {
       )
     }
     await records.remove(room)
+    app.realtime.publish(instanceId, "calendar")
     await audit(request, "delete", "room", id, "success")
     return { removed: true }
   })

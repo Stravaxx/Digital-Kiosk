@@ -1,7 +1,8 @@
+import { spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import Database from "better-sqlite3"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { loadConfig } from "../../server/config.js"
 import { createDataSource } from "../../server/db/data-source.js"
@@ -62,12 +63,69 @@ describe("V1 to V2 data import", () => {
     })
   })
 
+  it("supports a SQLite-only command-line dry run", async () => {
+    directory = await mkdtemp(join(tmpdir(), "digital-kiosk-v1-cli-"))
+    const sqlitePath = join(directory, "digital-signage.sqlite")
+    const database = new Database(sqlitePath)
+    database.exec(`
+      CREATE TABLE Room (id TEXT PRIMARY KEY, name TEXT, location TEXT);
+      CREATE TABLE LocalCalendarEvent (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        roomId TEXT,
+        startAt TEXT,
+        endAt TEXT,
+        status TEXT
+      );
+      INSERT INTO Room (id, name, location)
+        VALUES ('cli-room', 'Salle CLI', 'Nord');
+      INSERT INTO LocalCalendarEvent (
+        id, title, roomId, startAt, endAt, status
+      ) VALUES (
+        'cli-event',
+        'Réunion CLI',
+        'cli-room',
+        '2026-10-21T09:00:00.000Z',
+        '2026-10-21T10:00:00.000Z',
+        'scheduled'
+      );
+    `)
+    database.close()
+
+    const result = spawnSync(
+      process.execPath,
+      [
+        resolve("node_modules/tsx/dist/cli.mjs"),
+        resolve("server/db/import-v1.ts"),
+        "--sqlite-source",
+        sqlitePath,
+        "--dry-run",
+      ],
+      { cwd: process.cwd(), encoding: "utf8" },
+    )
+
+    expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      source: "digital-signage.sqlite",
+      dryRun: true,
+      skipped: { rooms: 1, meetings: 1 },
+    })
+  })
+
   it("merges V1 SQLite records without importing legacy player credentials", async () => {
     directory = await mkdtemp(join(tmpdir(), "digital-kiosk-v1-sqlite-"))
     const sqlitePath = join(directory, "digital-signage.sqlite")
     const database = new Database(sqlitePath)
     database.exec(`
       CREATE TABLE Room (id TEXT PRIMARY KEY, name TEXT, location TEXT);
+      CREATE TABLE LocalCalendarEvent (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        roomId TEXT,
+        startAt TEXT,
+        endAt TEXT,
+        status TEXT
+      );
       CREATE TABLE Screen (
         id TEXT PRIMARY KEY,
         deviceId TEXT,
@@ -78,6 +136,16 @@ describe("V1 to V2 data import", () => {
       );
       CREATE TABLE SystemSetting (key TEXT PRIMARY KEY, value TEXT);
       INSERT INTO Room (id, name, location) VALUES ('sqlite-room-1', 'Salle SQL', 'Nord');
+      INSERT INTO LocalCalendarEvent (
+        id, title, roomId, startAt, endAt, status
+      ) VALUES (
+        'sqlite-event-1',
+        'Réunion annulée',
+        'sqlite-room-1',
+        '2026-10-21T09:00:00.000Z',
+        '2026-10-21T10:00:00.000Z',
+        'cancelled'
+      );
       INSERT INTO Screen (id, deviceId, deviceToken, name, resolution, osInfo)
         VALUES ('sqlite-screen-1', 'device-1', 'do-not-import-this-token', 'Écran SQL', '1920x1080', 'Linux');
       INSERT INTO SystemSetting (key, value)
@@ -94,21 +162,38 @@ describe("V1 to V2 data import", () => {
     })
     dataSource = createDataSource(config)
     await dataSource.initialize()
+    const sqliteOnly = loadV1Snapshot({}, sqlitePath)
     const merged = loadV1Snapshot(snapshot, sqlitePath)
-    await importV1Snapshot(dataSource, merged)
+    await importV1Snapshot(dataSource, sqliteOnly)
     const rooms = await dataSource.getRepository(ResourceRecord).findBy({
       kind: "room",
     })
     const screens = await dataSource.getRepository(ResourceRecord).findBy({
       kind: "screen",
     })
+    const meetings = await dataSource.getRepository(ResourceRecord).findBy({
+      kind: "meeting",
+    })
 
     expect(rooms.map((room) => room.name)).toContain("Salle SQL")
+    expect(meetings).toHaveLength(1)
+    expect(meetings[0]).toMatchObject({
+      instanceId: "default",
+      data: {
+        roomId: rooms.find((room) => room.name === "Salle SQL")?.id,
+        status: "cancelled",
+      },
+    })
     expect(screens[0].data).not.toHaveProperty("deviceToken")
     expect(JSON.stringify(screens[0].data)).not.toContain(
       "do-not-import-this-token",
     )
     expect(merged.kv?.["instance.displayName"]).toBe("Instance V1")
+    expect(merged.collections?.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "sqlite-event-1" }),
+      ]),
+    )
   })
 
   it("imports linked records idempotently", async () => {
@@ -141,6 +226,7 @@ describe("V1 to V2 data import", () => {
       meeting: 1,
     })
     expect(meetings[0].data.roomId).toBe(rooms[0].id)
+    expect(meetings[0].instanceId).toBe("default")
   })
 
   it("migrates a representative V1 dataset and reports invalid records without leaking secrets", async () => {

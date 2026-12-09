@@ -862,6 +862,8 @@ class _DashboardShellState extends State<DashboardShell> {
         Icons.space_dashboard),
     _Destination(CompanionMessage.screens, Icons.desktop_windows_outlined,
         Icons.desktop_windows),
+    _Destination(CompanionMessage.rooms, Icons.meeting_room_outlined,
+        Icons.meeting_room),
     _Destination(CompanionMessage.calendar, Icons.calendar_month_outlined,
         Icons.calendar_month),
     _Destination(CompanionMessage.news, Icons.article_outlined, Icons.article),
@@ -922,8 +924,9 @@ class _DashboardShellState extends State<DashboardShell> {
             final page = switch (_selectedIndex) {
               0 => OverviewPage(session: widget.session),
               1 => ScreensPage(session: widget.session),
-              2 => CalendarPage(session: widget.session),
-              3 => NewsPage(session: widget.session),
+              2 => RoomsPage(session: widget.session),
+              3 => CalendarPage(session: widget.session),
+              4 => NewsPage(session: widget.session),
               _ => AlertsPage(session: widget.session),
             };
             return Scaffold(
@@ -1800,6 +1803,306 @@ class _GettingStarted extends StatelessWidget {
       ],
     );
   }
+}
+
+class RoomsPage extends StatefulWidget {
+  const RoomsPage({super.key, required this.session});
+  final MobileSession session;
+
+  @override
+  State<RoomsPage> createState() => _RoomsPageState();
+}
+
+class _RoomsPageState extends State<RoomsPage> {
+  late Future<List<Map<String, dynamic>>> _roomsFuture =
+      widget.session.loadRooms();
+  bool _saving = false;
+
+  Future<void> _refreshRooms() async {
+    final future = widget.session.loadRooms();
+    setState(() => _roomsFuture = future);
+    try {
+      await future;
+    } catch (error) {
+      if (mounted) _showError(context, error);
+    }
+  }
+
+  Future<void> _editRoom([Map<String, dynamic>? room]) async {
+    final draft = await showDialog<_RoomDraft>(
+      context: context,
+      builder: (context) => _RoomEditorDialog(room: room),
+    );
+    if (draft == null || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await widget.session.saveRoom(
+        id: room?['id']?.toString(),
+        name: draft.name,
+        number: draft.number,
+        location: draft.location,
+        groupIds: draft.groupIds,
+      );
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _roomsFuture = widget.session.loadRooms();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(companionText(context, CompanionMessage.roomSaved)),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _showError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.session.isConnected) {
+      return _ConnectionRequired(
+        title: companionText(context, CompanionMessage.rooms),
+        session: widget.session,
+        message: companionText(context, CompanionMessage.connectToServer),
+      );
+    }
+    final theme = Theme.of(context);
+    return RefreshIndicator(
+      onRefresh: _refreshRooms,
+      child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _roomsFuture,
+        builder: (context, snapshot) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(24, 22, 24, 32),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    companionText(context, CompanionMessage.rooms),
+                    style: theme.textTheme.headlineMedium,
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _saving ? null : () => _editRoom(),
+                  icon: _saving
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add),
+                  label: Text(companionText(context, CompanionMessage.addRoom)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              companionText(context, CompanionMessage.roomsDescription),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (snapshot.hasError)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_localizeError(context, snapshot.error!)),
+              )
+            else if (!snapshot.hasData)
+              const Center(child: CircularProgressIndicator())
+            else if (snapshot.data!.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Center(
+                  child: Text(companionText(context, CompanionMessage.noRooms)),
+                ),
+              )
+            else
+              for (final room in snapshot.data!) ...[
+                Card(
+                  child: ListTile(
+                    onTap: _saving ? null : () => _editRoom(room),
+                    leading: CircleAvatar(
+                      backgroundColor:
+                          theme.colorScheme.primary.withValues(alpha: .12),
+                      child: Icon(
+                        Icons.meeting_room_outlined,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                    title: Text((room['name'] ?? '').toString()),
+                    subtitle: Text([
+                      '${companionText(context, CompanionMessage.roomNumber)}: '
+                          '${_roomData(room)['number'] ?? ''}',
+                      if ((_roomData(room)['location'] ?? '')
+                          .toString()
+                          .trim()
+                          .isNotEmpty)
+                        _roomData(room)['location'].toString(),
+                    ].join(' · ')),
+                    trailing: IconButton(
+                      tooltip: companionText(
+                        context,
+                        CompanionMessage.editRoom,
+                      ),
+                      onPressed: _saving ? null : () => _editRoom(room),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Map<String, dynamic> _roomData(Map<String, dynamic> room) {
+  final data = room['data'];
+  return data is Map ? Map<String, dynamic>.from(data) : {};
+}
+
+class _RoomDraft {
+  const _RoomDraft({
+    required this.name,
+    required this.number,
+    required this.location,
+    required this.groupIds,
+  });
+
+  final String name;
+  final String number;
+  final String location;
+  final List<String> groupIds;
+}
+
+class _RoomEditorDialog extends StatefulWidget {
+  const _RoomEditorDialog({required this.room});
+  final Map<String, dynamic>? room;
+
+  @override
+  State<_RoomEditorDialog> createState() => _RoomEditorDialogState();
+}
+
+class _RoomEditorDialogState extends State<_RoomEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _numberController;
+  late final TextEditingController _locationController;
+
+  List<String> get _groupIds {
+    final groupIds = _roomData(widget.room ?? const {})['groupIds'];
+    return groupIds is List
+        ? groupIds.map((value) => value.toString()).toList()
+        : const [];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final room = widget.room ?? const <String, dynamic>{};
+    final data = _roomData(room);
+    _nameController =
+        TextEditingController(text: (room['name'] ?? '').toString());
+    _numberController =
+        TextEditingController(text: (data['number'] ?? '').toString());
+    _locationController =
+        TextEditingController(text: (data['location'] ?? '').toString());
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _numberController.dispose();
+    _locationController.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.of(context).pop(
+      _RoomDraft(
+        name: _nameController.text.trim(),
+        number: _numberController.text.trim(),
+        location: _locationController.text.trim(),
+        groupIds: _groupIds,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(
+          companionText(
+            context,
+            widget.room == null
+                ? CompanionMessage.addRoom
+                : CompanionMessage.editRoom,
+          ),
+        ),
+        content: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: _nameController,
+                  maxLength: 180,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(
+                    labelText:
+                        companionText(context, CompanionMessage.roomName),
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? companionText(
+                          context,
+                          CompanionMessage.roomNameRequired,
+                        )
+                      : null,
+                ),
+                TextFormField(
+                  controller: _numberController,
+                  maxLength: 80,
+                  decoration: InputDecoration(
+                    labelText:
+                        companionText(context, CompanionMessage.roomNumber),
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? companionText(
+                          context,
+                          CompanionMessage.roomNumberRequired,
+                        )
+                      : null,
+                ),
+                TextFormField(
+                  controller: _locationController,
+                  maxLength: 240,
+                  decoration: InputDecoration(
+                    labelText:
+                        companionText(context, CompanionMessage.roomLocation),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(companionText(context, CompanionMessage.cancel)),
+          ),
+          FilledButton(
+            onPressed: _save,
+            child: Text(companionText(context, CompanionMessage.save)),
+          ),
+        ],
+      );
 }
 
 class ScreensPage extends StatefulWidget {

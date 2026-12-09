@@ -14,9 +14,9 @@ async function startPlayerWindow({
   )
   let navigationGuard
 
-  window.show()
-
   try {
+    if (config.launchFullscreen) window.setFullScreen(true)
+    window.show()
     await window.loadURL(startupUrl)
     if (window.isDestroyed()) return false
 
@@ -29,7 +29,6 @@ async function startPlayerWindow({
     if (window.isDestroyed()) return false
 
     navigationGuard.setTrustedUrl(targetUrl)
-    if (config.launchFullscreen) window.setFullScreen(true)
     await window.loadURL(targetUrl)
     return true
   } catch (error) {

@@ -4,9 +4,11 @@ const { startPlayerWindow } = require("../player-window-startup.cjs")
 
 function createWindow() {
   const loadedUrls = []
+  const calls = []
   let visible = false
   return {
     loadedUrls,
+    calls,
     showCalls: 0,
     fullScreenCalls: 0,
     isDestroyed: () => false,
@@ -14,10 +16,12 @@ function createWindow() {
     loadURL: async (url) => {
       loadedUrls.push(url)
     },
-    setFullScreen() {
+    setFullScreen(enabled) {
+      calls.push(`fullscreen:${enabled}`)
       this.fullScreenCalls += 1
     },
     show() {
+      calls.push("show")
       visible = true
       this.showCalls += 1
     },
@@ -54,10 +58,11 @@ test("Player window is shown while the local backend is still starting", async (
 
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(window.isVisible(), true)
+  assert.deepEqual(window.calls, ["fullscreen:true", "show"])
   assert.deepEqual(window.loadedUrls, [
     "data:Démarrage de DK Player:Initialisation du lecteur…",
   ])
-  assert.equal(window.fullScreenCalls, 0)
+  assert.equal(window.fullScreenCalls, 1)
 
   resolveTarget("http://127.0.0.1:4175/")
   assert.equal(await startup, true)

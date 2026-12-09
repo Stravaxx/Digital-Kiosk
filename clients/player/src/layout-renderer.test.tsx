@@ -320,13 +320,13 @@ describe("player layout renderer", () => {
       /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__group\s*\{[^}]*min-height:\s*max-content;[^}]*flex:\s*0 0 auto;/s,
     )
     expect(sharedRendererCss).toMatch(
-      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s*\{[^}]*min-height:\s*max-content;[^}]*overflow:\s*visible;/s,
+      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s*\{[^}]*min-height:\s*0;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/s,
     )
     expect(sharedRendererCss).toMatch(
       /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s+\.layout-calendar__room-meeting\s*\{[^}]*flex:\s*0 0 auto;/s,
     )
     expect(sharedRendererCss).toMatch(
-      /\.layout-calendar--room-schedule\.is-dedicated\s*\{[^}]*grid-template-rows:\s*auto auto auto auto auto;[^}]*overflow:\s*visible;/s,
+      /\.layout-calendar--room-schedule\.is-dedicated\s*\{[^}]*grid-template-rows:\s*auto auto auto minmax\(0, 1fr\) auto;[^}]*overflow:\s*visible;/s,
     )
     expect(sharedRendererCss).toMatch(
       /\[data-flow-role="calendar"\]\s*\{[^}]*overflow:\s*visible;/s,
@@ -351,7 +351,7 @@ describe("player layout renderer", () => {
       '.layout-renderer-preview[data-format="portrait"] .layout-calendar--room-schedule.is-dedicated',
     )
     expect(sharedRendererCss).toMatch(
-      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*visible;/s,
+      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/s,
     )
   })
 

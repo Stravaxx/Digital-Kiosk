@@ -576,11 +576,18 @@ void main() {
       vault: vault,
       client: MockClient((request) async {
         requests.add(request);
-        if (request.url.path == '/api/rooms') {
+        if (request.url.path == '/api/rooms' && request.method == 'GET') {
           return http.Response(
             '{"records":[{"id":"room-id","name":"Room A","data":{"number":"1"}}]}',
             200,
           );
+        }
+        if (request.url.path == '/api/rooms' && request.method == 'POST') {
+          return http.Response('{"record":{"id":"new-room"}}', 201);
+        }
+        if (request.url.path == '/api/rooms/room-id' &&
+            request.method == 'PUT') {
+          return http.Response('{"record":{"id":"room-id"}}', 200);
         }
         if (request.url.path == '/api/meetings' && request.method == 'GET') {
           return http.Response('{"records":[]}', 200);
@@ -602,6 +609,17 @@ void main() {
 
     final rooms = await session.loadRooms();
     expect(rooms.single['name'], 'Room A');
+    await session.saveRoom(
+      name: 'Room B',
+      number: '2',
+      location: 'North wing',
+    );
+    await session.saveRoom(
+      id: 'room-id',
+      name: 'Room A',
+      number: '1',
+      groupIds: ['group-id'],
+    );
     final from = DateTime.utc(2026, 4, 6);
     final to = DateTime.utc(2026, 4, 13);
     await session.loadMeetings(from: from, to: to);
@@ -623,17 +641,20 @@ void main() {
 
     expect(
       requests.map((request) => request.method),
-      ['GET', 'GET', 'POST', 'DELETE', 'DELETE'],
+      ['GET', 'POST', 'PUT', 'GET', 'POST', 'DELETE', 'DELETE'],
     );
     expect(requests[0].url.path, '/api/rooms');
-    expect(requests[1].url.queryParameters, {
+    expect(requests[1].body, contains('"location":"North wing"'));
+    expect(requests[2].url.path, '/api/rooms/room-id');
+    expect(requests[2].body, contains('"groupIds":["group-id"]'));
+    expect(requests[3].url.queryParameters, {
       'from': from.toIso8601String(),
       'to': to.toIso8601String(),
       'limit': '200',
       'offset': '0',
     });
-    expect(requests[2].body, contains('"frequency":"weekly"'));
-    expect(requests[4].url.path, '/api/alerts/alert-id');
+    expect(requests[4].body, contains('"frequency":"weekly"'));
+    expect(requests[6].url.path, '/api/alerts/alert-id');
     for (final request in requests) {
       expect(request.headers['Authorization'], 'Bearer ' 'calendar-token');
     }
