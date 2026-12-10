@@ -99,6 +99,8 @@ enum CompanionMessage {
   scannedRequestExpired,
   defaultPlayerName,
   pairingDecisionTitle,
+  reconnectingPlayer,
+  reconnectingPlayerHelp,
   fleetDeviceName,
   editPlayer,
   playerRoom,
@@ -109,8 +111,10 @@ enum CompanionMessage {
   verifyPhysicalCode,
   cancel,
   approve,
+  reconnectPlayer,
   reject,
   playerApproved,
+  playerReconnected,
   playerRejected,
   fleetSubtitle,
   scan,
@@ -519,6 +523,14 @@ const _messages = <CompanionMessage, _LocalizedText>{
     fr: 'Autoriser ce Player ?',
     en: 'Approve or reject this Player?',
   ),
+  CompanionMessage.reconnectingPlayer: (
+    fr: 'Reconnecter ce Player existant',
+    en: 'Reconnect this existing Player',
+  ),
+  CompanionMessage.reconnectingPlayerHelp: (
+    fr: 'Le nom, l’identifiant et les affectations de cet écran seront conservés. Une nouvelle clé d’accès sera créée.',
+    en: 'This screen keeps its current name, ID, and assignments. A new access token will be issued.',
+  ),
   CompanionMessage.fleetDeviceName: (
     fr: 'Nom de la machine',
     en: 'Machine name',
@@ -541,10 +553,18 @@ const _messages = <CompanionMessage, _LocalizedText>{
   ),
   CompanionMessage.cancel: (fr: 'Annuler', en: 'Cancel'),
   CompanionMessage.approve: (fr: 'Approuver', en: 'Approve'),
+  CompanionMessage.reconnectPlayer: (
+    fr: 'Reconnecter',
+    en: 'Reconnect',
+  ),
   CompanionMessage.reject: (fr: 'Refuser', en: 'Reject'),
   CompanionMessage.playerApproved: (
     fr: 'Player approuvé. Il doit terminer le pairing sur son appareil.',
     en: 'Player approved. It must complete pairing on its device.',
+  ),
+  CompanionMessage.playerReconnected: (
+    fr: 'Player reconnecté. Son nom et son identifiant sont conservés.',
+    en: 'Player reconnected. Its existing name and ID were kept.',
   ),
   CompanionMessage.playerRejected: (
     fr: 'Demande de connexion refusée.',

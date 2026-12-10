@@ -147,7 +147,7 @@ function AppContent() {
     [],
   )
 
-  const loadPlayer = async () => {
+  const loadPlayer = async (): Promise<boolean> => {
     setLoadState("loading")
     try {
       const result = networkDisplay ? await displayRuntime() : await runtime()
@@ -203,6 +203,7 @@ function AppContent() {
           ? "Lecture du dernier contenu synchronisé hors ligne."
           : "Contenu du Player synchronisé et prêt.",
       )
+      return true
     } catch (error) {
       if (networkDisplay) {
         logPlayer(
@@ -213,13 +214,14 @@ function AppContent() {
         )
         setPayload(null)
         setLoadState("error")
-        return
+        return false
       }
       if (isPlayerPairingRequired(error)) {
         logPlayer("info", "player.pairing", "Pairing requis pour ce Player.")
         setPayload(null)
         setLoadState("pairing")
         await startPairing()
+        return false
       } else {
         logPlayer(
           "error",
@@ -230,6 +232,7 @@ function AppContent() {
         setPairError(pairingErrorMessageKey(error))
         setLoadState("error")
         scheduleStartupRetry(() => void loadPlayer(), error)
+        return false
       }
     }
   }
@@ -651,6 +654,24 @@ function AppContent() {
             }
           })
         }
+        if (Array.isArray(result.weather)) {
+          setPayload((current) => {
+            if (
+              !current ||
+              typeof current.context !== "object" ||
+              current.context === null
+            ) {
+              return current
+            }
+            return {
+              ...current,
+              context: {
+                ...current.context,
+                weather: result.weather,
+              },
+            }
+          })
+        }
         if (result.broadcast) {
           setPayload((current) =>
             current
@@ -693,6 +714,23 @@ function AppContent() {
               cleared,
               cleared ? undefined : "Impossible de vider le cache média du Player.",
             )
+            if (cleared) {
+              window.location.reload()
+              return
+            }
+          } else if (command.type === "set-language") {
+            const requestedLocale =
+              typeof command.payload?.locale === "string"
+                ? command.payload.locale
+                : ""
+            const changed = Boolean(requestedLocale) && setLocale(requestedLocale)
+            await acknowledgeCommand(
+              command.id,
+              changed,
+              changed
+                ? undefined
+                : "Langue demandée absente ou non prise en charge.",
+            )
           } else if (command.type === "rotate-token") {
             try {
               await rotatePlayerToken()
@@ -725,9 +763,14 @@ function AppContent() {
                   : "Renouvellement du jeton impossible.",
               )
             }
-          } else if (
-            ["reload", "restart", "refresh-layout"].includes(command.type)
-          ) {
+          } else if (command.type === "refresh-layout") {
+            const refreshed = await loadPlayer()
+            await acknowledgeCommand(
+              command.id,
+              refreshed,
+              refreshed ? undefined : "Actualisation du contenu impossible.",
+            )
+          } else if (command.type === "reload" || command.type === "restart") {
             await acknowledgeCommand(command.id, true)
             window.location.reload()
           } else {
@@ -790,8 +833,16 @@ function AppContent() {
             <div>
               <div className="pairing-heading__actions">
                 <div>
-                  <small>{t("player.pairingEyebrow")}</small>
-                  <h1>{t("player.connectScreen")}</h1>
+                  <small>
+                    {ticket?.reconnect
+                      ? t("player.reconnectingEyebrow")
+                      : t("player.pairingEyebrow")}
+                  </small>
+                  <h1>
+                    {ticket?.reconnect
+                      ? t("player.reconnectingScreen")
+                      : t("player.connectScreen")}
+                  </h1>
                 </div>
                 <label className="sr-only" htmlFor="player-locale">
                   {t("common.language")}
@@ -837,7 +888,9 @@ function AppContent() {
                 <p>
                   {ticket.localOnly
                     ? t("player.offlinePairingInstructions")
-                    : t("player.pairingInstructions")}
+                    : ticket.reconnect
+                      ? t("player.reconnectingInstructions")
+                      : t("player.pairingInstructions")}
                 </p>
                 <small>{t("player.pairingPin")}</small>
                 <strong className="pin">

@@ -830,6 +830,7 @@ export const pairingInitSchema = z.object({
   deviceName: z.string().trim().min(1).max(180),
   platform: z.string().trim().min(1).max(80),
   publicKey: z.string().min(32).max(8192),
+  instanceId: z.string().trim().min(1).max(180).optional(),
 })
 
 export const pairingApproveSchema = z.object({
@@ -848,7 +849,13 @@ export const pairingClaimSchema = z.object({
 })
 
 export const commandSchema = z.object({
-  command: z.enum(["reload", "restart", "clear-cache", "refresh-layout"]),
+  command: z.enum([
+    "reload",
+    "restart",
+    "clear-cache",
+    "refresh-layout",
+    "set-language",
+  ]),
   payload: z.record(z.string(), z.unknown()).default({}),
   idempotencyKey: z.string().min(16).max(180),
 })

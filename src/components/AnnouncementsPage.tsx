@@ -29,6 +29,25 @@ type AnnouncementData = {
   enabled: boolean
 }
 
+export type AnnouncementLifecycleStatus =
+  | "scheduled"
+  | "active"
+  | "paused"
+  | "ended"
+
+export function announcementLifecycleStatus(
+  data: Pick<AnnouncementData, "startsAt" | "endsAt" | "enabled">,
+  now: Date | number = Date.now(),
+): AnnouncementLifecycleStatus {
+  const currentTime = now instanceof Date ? now.getTime() : now
+  const startsAt = Date.parse(data.startsAt)
+  const endsAt = Date.parse(data.endsAt)
+  if (Number.isFinite(endsAt) && endsAt <= currentTime) return "ended"
+  if (!data.enabled) return "paused"
+  if (!Number.isFinite(startsAt) || startsAt > currentTime) return "scheduled"
+  return "active"
+}
+
 type AnnouncementRecord = ApiRecord & {
   id: string
   name: string
@@ -117,6 +136,16 @@ function fromLocalDateTime(value: string) {
   return Number.isFinite(date.getTime()) ? date.toISOString() : ""
 }
 
+export function immediateUrgentSchedule(now = new Date()) {
+  const end = new Date(now.getTime() + 2 * 60 * 60_000)
+  return {
+    priority: "urgent" as const,
+    startsAt: now.toISOString(),
+    endsAt: end.toISOString(),
+    enabled: true,
+  }
+}
+
 function createDraft(): AnnouncementData {
   const now = new Date()
   const end = new Date(now.getTime() + 2 * 60 * 60_000)
@@ -144,9 +173,16 @@ export function AnnouncementsPage({ canWrite }: { canWrite: boolean }) {
   const [preview, setPreview] = useState<AnnouncementRecord | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [urgentSending, setUrgentSending] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
   const [attempt, setAttempt] = useState(0)
+  const [currentTime, setCurrentTime] = useState(() => Date.now())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -268,18 +304,39 @@ export function AnnouncementsPage({ canWrite }: { canWrite: boolean }) {
       setError(t("admin.announcements.permissionDenied"))
       return
     }
-    if (!draft.screenIds.length && !draft.groupIds.length) {
+    const submitter = (event.nativeEvent as SubmitEvent).submitter
+    const sendUrgentNow =
+      !editingId &&
+      submitter instanceof HTMLButtonElement &&
+      submitter.dataset.sendUrgent === "true"
+    const effectiveDraft = {
+      ...draft,
+      ...(sendUrgentNow ? immediateUrgentSchedule() : {}),
+    }
+    if (
+      sendUrgentNow &&
+      (!effectiveDraft.title.trim() || !effectiveDraft.message.trim())
+    ) {
+      setError(t("admin.announcements.urgentFieldsRequired"))
+      return
+    }
+    if (!effectiveDraft.screenIds.length && !effectiveDraft.groupIds.length) {
       setError(t("admin.announcements.screenRequired"))
       return
     }
-    const startsAt = fromLocalDateTime(draft.startsAt)
-    const endsAt = fromLocalDateTime(draft.endsAt)
+    const startsAt = sendUrgentNow
+      ? effectiveDraft.startsAt
+      : fromLocalDateTime(effectiveDraft.startsAt)
+    const endsAt = sendUrgentNow
+      ? effectiveDraft.endsAt
+      : fromLocalDateTime(effectiveDraft.endsAt)
     if (!startsAt || !endsAt || Date.parse(endsAt) <= Date.parse(startsAt)) {
       setError(t("admin.announcements.invalidWindow"))
       return
     }
-    const data = { ...draft, startsAt, endsAt }
+    const data = { ...effectiveDraft, startsAt, endsAt }
     setBusy(true)
+    setUrgentSending(sendUrgentNow)
     try {
       const saved = editingId
         ? await api.update("announcements", editingId, {
@@ -302,37 +359,58 @@ export function AnnouncementsPage({ canWrite }: { canWrite: boolean }) {
         record,
         ...current.filter((item) => item.id !== record.id),
       ])
-      setSuccess(t("admin.announcements.saved"))
+      setSuccess(t(sendUrgentNow
+        ? "admin.announcements.urgentSent"
+        : "admin.announcements.saved"))
       resetEditor()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("admin.announcements.saveFailed"))
     } finally {
       setBusy(false)
+      setUrgentSending(false)
     }
   }
 
-  async function togglePublication(record: AnnouncementRecord) {
+  async function setAnnouncementEnabled(
+    record: AnnouncementRecord,
+    enabled: boolean,
+  ) {
     if (!canWrite || busy) return
     setBusy(true)
     setError("")
     setSuccess("")
+    const optimisticRecord = {
+      ...record,
+      data: { ...record.data, enabled },
+    }
+    setRecords((current) =>
+      current.map((item) =>
+        item.id === record.id ? optimisticRecord : item,
+      ),
+    )
     try {
-      const result =
-        record.publishedData || record.publishedAt
-          ? await api.unpublishAnnouncement(record.id)
-          : await api.publishAnnouncement(record.id)
-      const updated = announcementRecord(result)
-      if (!updated) throw new Error(t("admin.announcements.publishNotConfirmed"))
+      const result = await api.update("announcements", record.id, {
+        id: record.id,
+        name: record.name,
+        data: optimisticRecord.data,
+        version: record.version,
+      })
+      if (!isRecord(result) || !isRecord(result.record)) {
+        throw new Error(t("admin.announcements.saveNotConfirmed"))
+      }
+      const updated = announcementRecord(result.record)
+      if (!updated) throw new Error(t("admin.announcements.saveNotConfirmed"))
       setRecords((current) =>
         current.map((item) => (item.id === updated.id ? updated : item)),
       )
-      setSuccess(
-        updated.publishedData || updated.publishedAt
-          ? t("admin.announcements.published")
-          : t("admin.announcements.unpublished"),
-      )
+      setSuccess(t(enabled
+        ? "admin.announcements.enabledConfirmed"
+        : "admin.announcements.disabledConfirmed"))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("admin.announcements.publishFailed"))
+      setRecords((current) =>
+        current.map((item) => item.id === record.id ? record : item),
+      )
+      setError(cause instanceof Error ? cause.message : t("admin.announcements.saveFailed"))
     } finally {
       setBusy(false)
     }
@@ -513,6 +591,19 @@ export function AnnouncementsPage({ canWrite }: { canWrite: boolean }) {
                 <Button type="submit" variant="primary" disabled={!canWrite || busy}>
                   {busy ? t("common.saving") : t("admin.announcements.save")}
                 </Button>
+                {!editingId ? (
+                  <Button
+                    type="submit"
+                    variant="danger"
+                    formNoValidate
+                    disabled={!canWrite || busy}
+                    data-send-urgent="true"
+                  >
+                    {urgentSending
+                      ? t("admin.announcements.sendingUrgent")
+                      : t("admin.announcements.sendUrgentNow")}
+                  </Button>
+                ) : null}
                 {editingId ? (
                   <Button onClick={resetEditor} disabled={busy}>
                     {t("common.cancel")}
@@ -525,7 +616,10 @@ export function AnnouncementsPage({ canWrite }: { canWrite: boolean }) {
             {records.length ? (
               <div className="announcement-list">
                 {records.map((record) => {
-                  const published = Boolean(record.publishedData || record.publishedAt)
+                  const lifecycle = announcementLifecycleStatus(
+                    record.data,
+                    currentTime,
+                  )
                   return (
                     <article className="announcement-row" key={record.id}>
                       <div className="announcement-row__content">
@@ -534,8 +628,16 @@ export function AnnouncementsPage({ canWrite }: { canWrite: boolean }) {
                           <Badge tone={record.data.priority === "urgent" ? "danger" : record.data.priority === "high" ? "warning" : "neutral"}>
                             {t(`admin.announcements.priority${record.data.priority[0].toUpperCase()}${record.data.priority.slice(1)}`)}
                           </Badge>
-                          <Badge tone={published ? "success" : "neutral"}>
-                            {published ? t("admin.announcements.publishedState") : t("admin.announcements.draftState")}
+                          <Badge tone={
+                            lifecycle === "active"
+                              ? "success"
+                              : lifecycle === "scheduled"
+                                ? "accent"
+                                : lifecycle === "paused"
+                                  ? "warning"
+                                  : "neutral"
+                          }>
+                            {t(`admin.announcements.lifecycleStatus.${lifecycle}`)}
                           </Badge>
                         </div>
                         <Text>{record.data.message}</Text>
@@ -545,17 +647,29 @@ export function AnnouncementsPage({ canWrite }: { canWrite: boolean }) {
                             ...record.data.screenIds.map((id) => screenNames.get(id) || id),
                             ...record.data.groupIds.map((id) => groupNames.get(id) || id),
                           ].join(", ")}
-                          {!record.data.enabled ? ` · ${t("admin.announcements.disabled")}` : ""}
                         </small>
                       </div>
                       <div className="announcement-row__actions">
                         <Button onClick={() => setPreview(record)}>{t("admin.announcements.preview")}</Button>
                         <Button onClick={() => startEdit(record)} disabled={!canWrite || busy}>{t("common.edit")}</Button>
                         <Button
-                          onClick={() => void togglePublication(record)}
+                          onClick={() =>
+                            void setAnnouncementEnabled(
+                              record,
+                              !record.data.enabled,
+                            )
+                          }
                           disabled={!canWrite || busy}
+                          aria-label={t(
+                            record.data.enabled
+                              ? "admin.announcements.disableAnnouncement"
+                              : "admin.announcements.enableAnnouncement",
+                            { title: record.data.title },
+                          )}
                         >
-                          {published ? t("admin.announcements.unpublish") : t("admin.announcements.publish")}
+                          {t(record.data.enabled
+                            ? "admin.announcements.disable"
+                            : "admin.announcements.enable")}
                         </Button>
                         <Button variant="danger" onClick={() => void deleteAnnouncement(record)} disabled={!canWrite || busy}>
                           {t("common.delete")}

@@ -2670,8 +2670,8 @@ describe("Digital Kiosk API v2", () => {
       payload: { name: "Accueil", data },
     })
     expect(created.statusCode).toBe(201)
-    expect(created.json().record.data.state).toBe("draft")
-    expect(created.json().record.publishedData).toBeNull()
+    expect(created.json().record.data.state).toBe("active")
+    expect(created.json().record.publishedData).toEqual(created.json().record.data)
     const id = created.json().record.id as string
     const published = await app.inject({
       method: "POST",
@@ -2700,7 +2700,10 @@ describe("Digital Kiosk API v2", () => {
     expect(updated.json().record).toMatchObject({
       name: "Accueil modifié",
       version: 2,
-      data: { ...updatedData, state: "draft" },
+      data: { ...updatedData, state: "active" },
+      publishedData: { ...updatedData, state: "active" },
+      publishedName: "Accueil modifié",
+      publishedVersion: 2,
     })
 
     const staleUpdate = await app.inject({
@@ -2722,7 +2725,7 @@ describe("Digital Kiosk API v2", () => {
       })).toMatchObject({
       name: "Accueil modifié",
       version: 2,
-      data: { ...updatedData, state: "draft" },
+      data: { ...updatedData, state: "active" },
     })
 
     const latestUpdate = await app.inject({
@@ -2735,10 +2738,10 @@ describe("Digital Kiosk API v2", () => {
     expect(latestUpdate.json().record).toMatchObject({
       name: "Accueil modifié",
       version: 3,
-      data: { ...updatedData, state: "draft" },
-      publishedName: "Accueil",
-      publishedVersion: 1,
-      publishedData: { ...data, state: "active" },
+      data: { ...updatedData, state: "active" },
+      publishedName: "Accueil modifié",
+      publishedVersion: 3,
+      publishedData: { ...updatedData, state: "active" },
     })
 
     const concurrentUpdates = await Promise.all(
@@ -2905,7 +2908,7 @@ describe("Digital Kiosk API v2", () => {
       },
     })
     expect(saved.statusCode).toBe(201)
-    expect(saved.json().record.data.state).toBe("draft")
+    expect(saved.json().record.data.state).toBe("active")
     const layoutId = saved.json().record.id as string
     const published = await app.inject({
       method: "POST",
@@ -3464,6 +3467,21 @@ describe("Digital Kiosk API v2", () => {
       cookie: cookieFrom(login),
       "x-csrf-token": login.json().csrfToken as string,
     }
+    await app.db.getRepository(ResourceRecord).save({
+      id: instanceResourceId("default", "instance.general"),
+      instanceId: "default",
+      kind: "setting",
+      name: "Réglages généraux",
+      data: {
+        instanceName: "Digital Kiosk",
+        locale: "fr",
+        timeZone: "",
+        legacyWeatherConfig: { city: "Paris" },
+      },
+      version: 1,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
     const invalid = await app.inject({
       method: "PUT",
       url: "/api/system/kv/instance.general",
@@ -3475,6 +3493,9 @@ describe("Digital Kiosk API v2", () => {
       },
     })
     expect(invalid.statusCode).toBe(400)
+    expect(invalid.json().error.fieldErrors).toMatchObject({
+      timeZone: expect.any(String),
+    })
 
     const saved = await app.inject({
       method: "PUT",
@@ -3484,9 +3505,24 @@ describe("Digital Kiosk API v2", () => {
         instanceName: "Digital Kiosk",
         locale: "en",
         timeZone: "Europe/Paris",
+        weatherLocation: {
+          id: 2988507,
+          name: "Paris",
+          country: "France",
+          latitude: 48.8566,
+          longitude: 2.3522,
+        },
       },
     })
     expect(saved.statusCode).toBe(200)
+    expect(saved.json().value.legacyWeatherConfig).toEqual({ city: "Paris" })
+    expect(saved.json().value.weatherLocation).toEqual({
+      id: 2988507,
+      name: "Paris",
+      country: "France",
+      latitude: 48.8566,
+      longitude: 2.3522,
+    })
     expect(saved.json().value.logoBanner).toMatchObject({
       enabled: false,
       caption: "",
@@ -3501,6 +3537,13 @@ describe("Digital Kiosk API v2", () => {
       instanceName: "Digital Kiosk",
       locale: "en",
       timeZone: "Europe/Paris",
+      weatherLocation: {
+        id: 2988507,
+        name: "Paris",
+        country: "France",
+        latitude: 48.8566,
+        longitude: 2.3522,
+      },
     })
     const publicAuthStatus = await app.inject({
       method: "GET",
@@ -4578,7 +4621,7 @@ describe("Digital Kiosk API v2", () => {
       headers,
       payload: {
         maxUploadBytes: 1_048_576,
-        quotaBytes: stats.json().quotaLimitBytes + 1,
+        quotaBytes: stats.json().diskCapacityBytes + 1,
         retentionDays: 30,
       },
     })
@@ -4684,8 +4727,8 @@ describe("Digital Kiosk API v2", () => {
       url: "/api/storage/policy",
       headers: adminHeaders,
       payload: {
-        maxUploadBytes: 512 * 1024 * 1024,
-        quotaBytes: 10 * 1024 * 1024 * 1024,
+        maxUploadBytes: 1_048_576,
+        quotaBytes: 1_048_576,
         retentionDays: 14,
       },
     })
@@ -5526,13 +5569,6 @@ describe("Digital Kiosk API v2", () => {
     })
     expect(layout.statusCode).toBe(201)
     const layoutId = layout.json().record.id as string
-    const publishLayout = await app.inject({
-      method: "POST",
-      url: `/api/layouts/${layoutId}/publish`,
-      headers: { cookie, "x-csrf-token": csrfToken },
-    })
-    expect(publishLayout.statusCode).toBe(200)
-    const originalPublishedLayout = publishLayout.json().record.publishedData
     const draftData = {
       ...layout.json().record.data,
       state: "draft",
@@ -5555,15 +5591,15 @@ describe("Digital Kiosk API v2", () => {
     })
     expect(updateLayoutDraft.statusCode).toBe(200)
     expect(updateLayoutDraft.json().record.publishedData).toEqual(
-      originalPublishedLayout,
+      updateLayoutDraft.json().record.data,
     )
     const storagePolicy = await app.inject({
       method: "PUT",
       url: "/api/storage/policy",
       headers: { cookie, "x-csrf-token": csrfToken },
       payload: {
-        maxUploadBytes: 512 * 1024 * 1024,
-        quotaBytes: 10 * 1024 * 1024 * 1024,
+        maxUploadBytes: 1_048_576,
+        quotaBytes: 1_048_576,
         retentionDays: 14,
       },
     })
@@ -5667,12 +5703,9 @@ describe("Digital Kiosk API v2", () => {
     })
     expect(announcement.statusCode).toBe(201)
     const announcementId = announcement.json().record.id as string
-    const publishedAnnouncement = await app.inject({
-      method: "POST",
-      url: `/api/announcements/${announcementId}/publish`,
-      headers: { cookie, "x-csrf-token": csrfToken },
-    })
-    expect(publishedAnnouncement.statusCode).toBe(200)
+    expect(announcement.json().record.publishedData).toEqual(
+      announcement.json().record.data,
+    )
 
     const tamperedProof = Buffer.from(proof, "base64")
     tamperedProof[0] ^= 1
@@ -5740,7 +5773,7 @@ describe("Digital Kiosk API v2", () => {
       },
     })
     expect(claimed.statusCode).toBe(201)
-    const deviceToken = claimed.json().deviceToken as string
+    let deviceToken = claimed.json().deviceToken as string
     expect(deviceToken).toBeTruthy()
     expect(deviceToken).not.toBe(cookie)
     expect(deviceToken).not.toBe(csrfToken)
@@ -5752,6 +5785,97 @@ describe("Digital Kiosk API v2", () => {
         instanceId: "default",
       })
     expect(claimedScreen.data.status).toBe("offline")
+
+    const reconnectInit = await app.inject({
+      method: "POST",
+      url: "/api/player/pair/init",
+      headers: { origin: nativeOrigin },
+      payload: {
+        deviceId,
+        deviceName: "Player de test",
+        platform: "test",
+        publicKey: publicKey.export({ type: "spki", format: "pem" }).toString(),
+        instanceId: "default",
+      },
+    })
+    expect(reconnectInit.statusCode).toBe(201)
+    const reconnectTicket = reconnectInit.json() as {
+      ticketId: string
+      pin: string
+      nonce: string
+      screenId: string
+      reconnect: boolean
+    }
+    expect(reconnectTicket.reconnect).toBe(true)
+    expect(reconnectTicket.screenId).toBe(pairedScreenId)
+
+    const reconnectLookup = await app.inject({
+      method: "POST",
+      url: "/api/player/pair/lookup",
+      headers: { cookie, "x-csrf-token": csrfToken },
+      payload: { pin: reconnectTicket.pin },
+    })
+    expect(reconnectLookup.statusCode).toBe(200)
+    expect(reconnectLookup.json().ticket).toMatchObject({
+      screenId: pairedScreenId,
+      reconnect: true,
+    })
+
+    const reconnectApproved = await app.inject({
+      method: "POST",
+      url: "/api/player/pair/approve",
+      headers: { cookie, "x-csrf-token": csrfToken },
+      payload: {
+        ticketId: reconnectTicket.ticketId,
+        screenName: "Ne pas remplacer le nom",
+      },
+    })
+    expect(reconnectApproved.statusCode).toBe(200)
+    expect(reconnectApproved.json().reconnected).toBe(true)
+    expect(reconnectApproved.json().screen).toMatchObject({
+      id: pairedScreenId,
+      name: "Écran de test",
+      data: { roomId: selectedRoomId, layoutId },
+    })
+
+    const reconnectProof = sign(
+      "sha256",
+      Buffer.from(
+        `${reconnectTicket.ticketId}.${reconnectTicket.nonce}.${deviceId}`,
+      ),
+      privateKey,
+    ).toString("base64")
+    const reconnectClaim = await app.inject({
+      method: "POST",
+      url: "/api/player/pair/claim",
+      headers: { origin: nativeOrigin },
+      payload: {
+        ticketId: reconnectTicket.ticketId,
+        pin: reconnectTicket.pin,
+        nonce: reconnectTicket.nonce,
+        deviceId,
+        proof: reconnectProof,
+      },
+    })
+    expect(reconnectClaim.statusCode).toBe(201)
+    expect(reconnectClaim.json().screenId).toBe(pairedScreenId)
+    expect(reconnectClaim.json().deviceToken).not.toBe(deviceToken)
+
+    const previousToken = await app.inject({
+      method: "GET",
+      url: "/api/player/authorize",
+      headers: { authorization: `Device ${deviceToken}` },
+    })
+    expect(previousToken.statusCode).toBe(401)
+    const replacementToken = await app.inject({
+      method: "GET",
+      url: "/api/player/authorize",
+      headers: {
+        authorization: `Device ${reconnectClaim.json().deviceToken}`,
+      },
+    })
+    expect(replacementToken.statusCode).toBe(200)
+    deviceToken = reconnectClaim.json().deviceToken as string
 
     const logoAssetId = randomUUID()
     await app.db.getRepository(Asset).save({
@@ -5884,9 +6008,9 @@ describe("Digital Kiosk API v2", () => {
       theme: "light",
       logoBanner: true,
     })
-    expect(bootstrap.json().layout.name).toBe("Layout de test")
+    expect(bootstrap.json().layout.name).toBe("Layout brouillon")
     expect(bootstrap.json().layout.data.widgets[0].name).toBe(
-      "Calendrier filtré",
+      "Brouillon Calendrier filtré",
     )
     const layoutRevision = bootstrap.json().layoutRevision as string
     expect(layoutRevision).toContain(layoutId)
@@ -5915,6 +6039,7 @@ describe("Digital Kiosk API v2", () => {
       "restart",
       "clear-cache",
       "refresh-layout",
+      "set-language",
     ] as const
     const queuedCommands = await Promise.all(
       playerCommandTypes.map((command) =>
@@ -5924,14 +6049,15 @@ describe("Digital Kiosk API v2", () => {
           headers: { cookie, "x-csrf-token": csrfToken },
           payload: {
             command,
-            payload: {},
+            payload:
+              command === "set-language" ? { locale: "en-US" } : {},
             idempotencyKey: `player-command-test-${command}-0001`,
           },
         }),
       ),
     )
     expect(queuedCommands.map((response) => response.statusCode)).toEqual([
-      202, 202, 202, 202,
+      202, 202, 202, 202, 202,
     ])
     const heartbeat = await app.inject({
       method: "POST",
@@ -5950,10 +6076,14 @@ describe("Digital Kiosk API v2", () => {
     const deliveredCommands = heartbeat.json().commands as Array<{
       id: string
       type: string
+      payload?: Record<string, unknown>
     }>
     expect(deliveredCommands.map(({ type }) => type).sort()).toEqual(
       [...playerCommandTypes].sort(),
     )
+    expect(
+      deliveredCommands.find(({ type }) => type === "set-language"),
+    ).toMatchObject({ payload: { locale: "en-US" } })
     for (const command of deliveredCommands) {
       const acknowledged = await app.inject({
         method: "POST",
@@ -6005,9 +6135,8 @@ describe("Digital Kiosk API v2", () => {
         kind: "layout",
         instanceId: "default",
       })
-    storedLayout.publishedVersion =
-      (storedLayout.publishedVersion ?? storedLayout.version) + 1
-    storedLayout.publishedAt = new Date(Date.now() + 1)
+    storedLayout.version += 1
+    storedLayout.updatedAt = new Date(Date.now() + 1)
     await app.db.getRepository(ResourceRecord).save(storedLayout)
     const changedLayoutHeartbeat = await app.inject({
       method: "POST",
@@ -7367,7 +7496,7 @@ describe("Digital Kiosk API v2", () => {
     expect(staleWebViewSession.statusCode).toBe(401)
   })
 
-  it("persists announcements, validates screen and group targets, and publishes a snapshot", async () => {
+  it("saves announcements as live scheduled content and validates screen and group targets", async () => {
     const credentials = {
       username: "announcement-admin",
       displayName: "Administrateur annonces",
@@ -7429,6 +7558,7 @@ describe("Digital Kiosk API v2", () => {
     expect(created.statusCode).toBe(201)
     const announcementId = created.json().record.id as string
     expect(created.json().record.data).toMatchObject(data)
+    expect(created.json().record.publishedData).toMatchObject(data)
 
     const invalidTarget = await app.inject({
       method: "POST",
@@ -7513,6 +7643,7 @@ describe("Digital Kiosk API v2", () => {
       headers,
     })
     expect(published.statusCode).toBe(200)
+    expect(published.json().record.version).toBe(2)
     expect(published.json().record.publishedData).toMatchObject(data)
 
     const updated = await app.inject({
@@ -7521,13 +7652,49 @@ describe("Digital Kiosk API v2", () => {
       headers,
       payload: {
         name: "Accueil réouvert",
-        version: 1,
+        version: 2,
         data: { ...data, title: "Accueil réouvert" },
       },
     })
     expect(updated.statusCode).toBe(200)
+    expect(updated.json().record.version).toBe(3)
     expect(updated.json().record.data.title).toBe("Accueil réouvert")
-    expect(updated.json().record.publishedData.title).toBe("Accueil fermé")
+    expect(updated.json().record.publishedData.title).toBe("Accueil réouvert")
+
+    const disabled = await app.inject({
+      method: "POST",
+      url: `/api/announcements/${announcementId}/unpublish`,
+      headers,
+    })
+    expect(disabled.statusCode).toBe(200)
+    expect(disabled.json().record.data.enabled).toBe(false)
+    expect(disabled.json().record.publishedData).toBeNull()
+
+    const savedWhileDisabled = await app.inject({
+      method: "POST",
+      url: `/api/announcements/${announcementId}`,
+      headers,
+      payload: {
+        name: "Accueil réouvert",
+        version: disabled.json().record.version,
+        data: disabled.json().record.data,
+      },
+    })
+    expect(savedWhileDisabled.statusCode).toBe(200)
+    expect(savedWhileDisabled.json().record.data.enabled).toBe(false)
+    expect(savedWhileDisabled.json().record.publishedData).toBeNull()
+
+    const reenabled = await app.inject({
+      method: "POST",
+      url: `/api/announcements/${announcementId}/publish`,
+      headers,
+    })
+    expect(reenabled.statusCode).toBe(200)
+    expect(reenabled.json().record.data.enabled).toBe(true)
+    expect(reenabled.json().record.publishedData).toMatchObject({
+      ...data,
+      title: "Accueil réouvert",
+    })
 
     const removed = await app.inject({
       method: "DELETE",

@@ -126,16 +126,11 @@ export function registerResourceRoutes(
     const validatedData = options.validate
       ? await options.validate(parsed.data, request, instanceId)
       : parsed.data
-    const data =
-      options.kind === "layout"
-        ? { ...validatedData, state: "draft" }
-        : validatedData
-    const legacyPublishedLayout =
-      options.kind === "layout" &&
-      existing?.data.state === "active" &&
-      !existing.publishedData
-        ? existing.data
-        : null
+    const autoPublishedLayout = options.kind === "layout"
+    const data = autoPublishedLayout
+      ? { ...validatedData, state: "active" }
+      : validatedData
+    const version = (existing?.version || 0) + 1
     const legacyPublishedPlaylist =
       options.kind === "playlist" &&
       existing &&
@@ -149,26 +144,23 @@ export function registerResourceRoutes(
       kind: options.kind,
       name: parsed.name,
       data,
-      version: existing ? existing.version + 1 : 1,
-      publishedData:
-        existing?.publishedData ??
-        legacyPublishedLayout ??
-        legacyPublishedPlaylist,
-      publishedName:
-        existing?.publishedName ??
-        (legacyPublishedLayout || legacyPublishedPlaylist
-          ? existing?.name ?? null
-          : null),
-      publishedVersion:
-        existing?.publishedVersion ??
-        (legacyPublishedLayout || legacyPublishedPlaylist
-          ? existing?.version ?? null
-          : null),
-      publishedAt:
-        existing?.publishedAt ??
-        (legacyPublishedLayout || legacyPublishedPlaylist
-          ? existing?.updatedAt ?? null
-          : null),
+      version,
+      publishedData: autoPublishedLayout
+        ? data
+        : existing?.publishedData ??
+          legacyPublishedPlaylist,
+      publishedName: autoPublishedLayout
+        ? parsed.name
+        : existing?.publishedName ??
+          (legacyPublishedPlaylist ? existing?.name ?? null : null),
+      publishedVersion: autoPublishedLayout
+        ? version
+        : existing?.publishedVersion ??
+          (legacyPublishedPlaylist ? existing?.version ?? null : null),
+      publishedAt: autoPublishedLayout
+        ? now
+        : existing?.publishedAt ??
+          (legacyPublishedPlaylist ? existing?.updatedAt ?? null : null),
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     }

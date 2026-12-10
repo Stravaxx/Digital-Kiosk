@@ -100,6 +100,8 @@ import {
   TutorialNotice,
 } from "./components/AboutPage"
 import { LogoBannerSettings } from "./components/LogoBannerSettings"
+import { WeatherCityPicker } from "./components/WeatherCityPicker"
+import type { WeatherCity } from "./components/weatherLocations"
 import { MediaUploadManager } from "./components/MediaUploadManager"
 import { LocaleProvider, useLocale } from "../localization/react"
 import {
@@ -9497,6 +9499,36 @@ function SettingsPanel({
   const [error, setError] = useState("")
   const [message, setMessage] = useState("")
   const canWrite = hasPermission(writePermissions[tab] || "security:write")
+  const weatherLocationValues = objectRecord(values)
+  const weatherLocationCity = (() => {
+    const id = Number(weatherLocationValues.weatherLocationId)
+    const latitude = Number(weatherLocationValues.weatherLatitude)
+    const longitude = Number(weatherLocationValues.weatherLongitude)
+    const name = recordText(weatherLocationValues.weatherName, "")
+    const country = recordText(weatherLocationValues.weatherCountry, "")
+    if (
+      !Number.isSafeInteger(id) ||
+      id <= 0 ||
+      !name ||
+      !country ||
+      !Number.isFinite(latitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      !Number.isFinite(longitude) ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      return null
+    }
+    return {
+      id,
+      name,
+      country,
+      latitude,
+      longitude,
+      label: `${name}, ${country}`,
+    } satisfies WeatherCity
+  })()
 
   const loadTabValues = useCallback(
     async (
@@ -9506,10 +9538,16 @@ function SettingsPanel({
       const settings = await api.getSettings(signal)
       setCapabilities(objectRecord(settings.capabilities))
       if (targetTab === "general") {
+        const weatherLocation = objectRecord(settings.weatherLocation)
         return {
           instanceName: recordText(settings.instanceName, ""),
           locale: recordText(settings.locale, "fr"),
           timeZone: recordText(settings.timeZone, ""),
+          weatherLocationId: String(weatherLocation.id || ""),
+          weatherName: recordText(weatherLocation.name, ""),
+          weatherCountry: recordText(weatherLocation.country, ""),
+          weatherLatitude: String(weatherLocation.latitude ?? ""),
+          weatherLongitude: String(weatherLocation.longitude ?? ""),
         }
       }
       if (targetTab === "broadcast") {
@@ -9685,6 +9723,15 @@ function SettingsPanel({
           instanceName: values.instanceName,
           locale: values.locale,
           timeZone: values.timeZone,
+          weatherLocation: weatherLocationCity
+            ? {
+                id: weatherLocationCity.id,
+                name: weatherLocationCity.name,
+                country: weatherLocationCity.country,
+                latitude: weatherLocationCity.latitude,
+                longitude: weatherLocationCity.longitude,
+              }
+            : null,
         })
         instanceNameContext?.setName(String(values.instanceName || "").trim())
       } else if (tab === "broadcast") {
@@ -9711,9 +9758,15 @@ function SettingsPanel({
       setValues(await loadTabValues(tab))
       setMessage(t("admin.settings.saved"))
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : t("admin.settings.saveFailed"),
-      )
+      const message =
+        cause instanceof Error ? cause.message : t("admin.settings.saveFailed")
+      const fieldErrors =
+        cause instanceof ApiError
+          ? Object.entries(cause.fieldErrors || {})
+              .map(([field, detail]) => `${field}: ${detail}`)
+              .join(" · ")
+          : ""
+      setError(fieldErrors ? `${message} — ${fieldErrors}` : message)
     } finally {
       setBusy(false)
     }
@@ -10082,6 +10135,28 @@ function SettingsPanel({
                         }
                       />
                     </Field>
+                    <WeatherCityPicker
+                      label={t("admin.settings.weatherLocation")}
+                      language={locale === "en-US" ? "en" : "fr"}
+                      selectedCity={weatherLocationCity}
+                      onSelect={(city) => {
+                        setValues((current) => ({
+                          ...current,
+                          weatherLocationId: city ? String(city.id) : "",
+                          weatherName: city?.name || "",
+                          weatherCountry: city?.country || "",
+                          weatherLatitude: city
+                            ? String(city.latitude)
+                            : "",
+                          weatherLongitude: city
+                            ? String(city.longitude)
+                            : "",
+                        }))
+                      }}
+                    />
+                    <Text className="muted">
+                      {t("admin.settings.weatherLocationHelp")}
+                    </Text>
                   </>
                 ) : null}
                 {tab === "broadcast" ? (
@@ -10911,10 +10986,11 @@ function PairingPage() {
     if (!canWrite) return
     const ticketId = String(ticket.id || "")
     if (!ticketId) return
+    const reconnecting = Boolean(ticket.screenId)
     const screenName = (
       screenNames[ticketId] || String(ticket.deviceName || "")
     ).trim()
-    if (!screenName) {
+    if (!reconnecting && !screenName) {
       setError(t("admin.pairing.screenNameRequired"))
       return
     }
@@ -10922,12 +10998,16 @@ function PairingPage() {
     setError("")
     setMessage("")
     try {
-      await api.approvePairing({
+      const result = await api.approvePairing({
         ticketId,
         screenName,
         ...(roomIds[ticketId] ? { roomId: roomIds[ticketId] } : {}),
       })
-      setMessage(t("admin.pairing.approved", { name: screenName }))
+      setMessage(
+        result.reconnected
+          ? t("admin.pairing.reconnected")
+          : t("admin.pairing.approved", { name: screenName }),
+      )
       if (verifiedTicket?.id === ticketId) setVerifiedTicket(null)
       await refresh()
     } catch (cause) {
@@ -11057,20 +11137,26 @@ function PairingPage() {
                 )}
                 . {t("admin.pairing.pinVerifiedHelp")}
               </Notice>
-              <Field label={t("admin.pairing.screenName")}>
-                <Input
-                  value={
-                    screenNames[String(verifiedTicket.id)] ||
-                    String(verifiedTicket.deviceName || "")
-                  }
-                  onChange={(event) =>
-                    setScreenNames((current) => ({
-                      ...current,
-                      [String(verifiedTicket.id)]: event.target.value,
-                    }))
-                  }
-                />
-              </Field>
+              {verifiedTicket.screenId ? (
+                <Notice title={t("admin.pairing.reconnectExisting")}>
+                  {t("admin.pairing.reconnectExistingHelp")}
+                </Notice>
+              ) : (
+                <Field label={t("admin.pairing.screenName")}>
+                  <Input
+                    value={
+                      screenNames[String(verifiedTicket.id)] ||
+                      String(verifiedTicket.deviceName || "")
+                    }
+                    onChange={(event) =>
+                      setScreenNames((current) => ({
+                        ...current,
+                        [String(verifiedTicket.id)]: event.target.value,
+                      }))
+                    }
+                  />
+                </Field>
+              )}
               <Button
                 variant="primary"
                 disabled={
@@ -11080,7 +11166,9 @@ function PairingPage() {
               >
                 {submittingId === String(verifiedTicket.id)
                   ? t("admin.pairing.approving")
-                  : t("admin.pairing.approveAndPair")}
+                  : verifiedTicket.screenId
+                    ? t("admin.pairing.reconnect")
+                    : t("admin.pairing.approveAndPair")}
               </Button>
             </section>
           ) : null}
@@ -11114,6 +11202,7 @@ function PairingPage() {
             <div className="pairing-requests">
               {requests.map((ticket) => {
                 const ticketId = String(ticket.id || "")
+                const reconnecting = Boolean(ticket.screenId)
                 const deviceName = String(
                   ticket.deviceName || t("admin.pairing.unnamedPlayer"),
                 )
@@ -11142,35 +11231,48 @@ function PairingPage() {
                         ? expiresAt.toLocaleTimeString(locale)
                         : t("admin.pairing.soon")}
                     </Text>
-                    <Field label={t("admin.pairing.screenName")}>
-                      <Input
-                        value={screenNames[ticketId] ?? deviceName}
-                        onChange={(event) =>
-                          setScreenNames((current) => ({
-                            ...current,
-                            [ticketId]: event.target.value,
-                          }))
-                        }
-                      />
-                    </Field>
-                    <Field label={t("admin.pairing.roomOptional")}>
-                      <Select
-                        value={roomIds[ticketId] || ""}
-                        onChange={(event) =>
-                          setRoomIds((current) => ({
-                            ...current,
-                            [ticketId]: event.target.value,
-                          }))
-                        }
-                      >
-                        <option value="">{t("admin.pairing.noRoom")}</option>
-                        {rooms.map((room) => (
-                          <option key={String(room.id)} value={String(room.id)}>
-                            {String(room.name || t("admin.calendar.room"))}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
+                    {reconnecting ? (
+                      <Notice title={t("admin.pairing.reconnectExisting")}>
+                        {t("admin.pairing.reconnectExistingHelp")}
+                      </Notice>
+                    ) : (
+                      <>
+                        <Field label={t("admin.pairing.screenName")}>
+                          <Input
+                            value={screenNames[ticketId] ?? deviceName}
+                            onChange={(event) =>
+                              setScreenNames((current) => ({
+                                ...current,
+                                [ticketId]: event.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                        <Field label={t("admin.pairing.roomOptional")}>
+                          <Select
+                            value={roomIds[ticketId] || ""}
+                            onChange={(event) =>
+                              setRoomIds((current) => ({
+                                ...current,
+                                [ticketId]: event.target.value,
+                              }))
+                            }
+                          >
+                            <option value="">
+                              {t("admin.pairing.noRoom")}
+                            </option>
+                            {rooms.map((room) => (
+                              <option
+                                key={String(room.id)}
+                                value={String(room.id)}
+                              >
+                                {String(room.name || t("admin.calendar.room"))}
+                              </option>
+                            ))}
+                          </Select>
+                        </Field>
+                      </>
+                    )}
                     <div className="pairing-request__actions">
                       <Button
                         variant="primary"
@@ -11179,7 +11281,9 @@ function PairingPage() {
                       >
                         {submittingId === ticketId
                           ? t("admin.pairing.approving")
-                          : t("admin.pairing.approveAndPair")}
+                          : reconnecting
+                            ? t("admin.pairing.reconnect")
+                            : t("admin.pairing.approveAndPair")}
                       </Button>
                       <Button
                         variant="danger"
@@ -11209,6 +11313,7 @@ function ScreenDetailPage() {
   const { t, locale } = useLocale()
   const { confirm } = useDialogs()
   const canWrite = usePermission("screens:write")
+  const playerLocales = getLocaleMetadata("player")
   const { records: layouts, error: layoutsError } = useResourceList("layouts", {
     allPages: true,
   })
@@ -11220,6 +11325,7 @@ function ScreenDetailPage() {
   const [layoutId, setLayoutId] = useState("")
   const [displayTheme, setDisplayTheme] =
     useState<"dark" | "light" | "institutional">("dark")
+  const [playerLocale, setPlayerLocale] = useState("fr-FR")
   const [lowVision, setLowVision] = useState(false)
   const [logoBannerEnabled, setLogoBannerEnabled] = useState(false)
   const [referenceError, setReferenceError] = useState("")
@@ -11294,7 +11400,13 @@ function ScreenDetailPage() {
   }, [api, t])
 
   async function sendCommand(
-    command: "reload" | "restart" | "clear-cache" | "refresh-layout",
+    command:
+      | "reload"
+      | "restart"
+      | "clear-cache"
+      | "refresh-layout"
+      | "set-language",
+    payload: Record<string, unknown> = {},
   ) {
     if (!canWrite) return
     setBusy(true)
@@ -11303,7 +11415,7 @@ function ScreenDetailPage() {
     try {
       await api.command(`screens/${encodeURIComponent(id)}`, "command", {
         command,
-        payload: {},
+        payload,
         idempotencyKey: randomUuid(),
       })
       setMessage(t("admin.screenDetail.commandSent"))
@@ -11422,29 +11534,14 @@ function ScreenDetailPage() {
 
   const data = record ? recordData(record) : {}
   const assignmentError = referenceError || layoutsError
-  const publishedLayouts = layouts.filter((layout) => {
-    const layoutData = recordData(layout)
-    return (
-      (typeof layout.publishedData === "object" &&
-        layout.publishedData !== null &&
-        !Array.isArray(layout.publishedData)) ||
-      layoutData.state === "active"
-    )
-  })
   const assignedLayoutId =
     typeof data.layoutId === "string" ? data.layoutId : ""
   const assignedLayout = layouts.find(
     (layout) => String(layout.id) === assignedLayoutId,
   )
   const assignedLayoutName = assignedLayout
-    ? recordText(
-        assignedLayout.publishedName,
-        recordText(assignedLayout.name, String(data.layoutId)),
-      )
+    ? recordText(assignedLayout.name, String(data.layoutId))
     : recordText(data.layoutId, "—")
-  const layoutIsPublished = publishedLayouts.some(
-    (layout) => String(layout.id) === layoutId,
-  )
   const status =
     data.status === "online" ||
     data.status === "offline" ||
@@ -11452,6 +11549,14 @@ function ScreenDetailPage() {
     data.status === "pending"
       ? t(`admin.screens.statusValues.${data.status}`)
       : recordText(data.status, t("admin.monitoring.unknown"))
+  const statusTone =
+    data.status === "online"
+      ? "success"
+      : data.status === "offline"
+        ? "danger"
+        : data.status === "degraded"
+          ? "warning"
+          : "neutral"
   return (
     <>
       <PageHeader
@@ -11512,7 +11617,9 @@ function ScreenDetailPage() {
                 </div>
                 <div>
                   <dt>{t("admin.screenDetail.reportedStatus")}</dt>
-                  <dd>{status}</dd>
+                  <dd>
+                    <Badge tone={statusTone}>{status}</Badge>
+                  </dd>
                 </div>
                 <div>
                   <dt>{t("admin.screenDetail.platform")}</dt>
@@ -11534,8 +11641,12 @@ function ScreenDetailPage() {
                   <dt>{t("admin.screenDetail.lastHeartbeat")}</dt>
                   <dd>
                     {data.lastHeartbeatAt
-                      ? new Date(String(data.lastHeartbeatAt)).toLocaleString(
-                          locale,
+                      ? (
+                          <time dateTime={String(data.lastHeartbeatAt)}>
+                            {new Date(
+                              String(data.lastHeartbeatAt),
+                            ).toLocaleString(locale)}
+                          </time>
                         )
                       : t("admin.screenDetail.neverReceived")}
                   </dd>
@@ -11593,22 +11704,12 @@ function ScreenDetailPage() {
                       <option value="">
                         {t("admin.screenDetail.noLayoutAssigned")}
                       </option>
-                      {layoutId && !layoutIsPublished ? (
-                        <option value={layoutId} disabled>
-                          {t("admin.screenDetail.unpublishedLayout", {
-                            name: assignedLayoutName,
-                          })}
-                        </option>
-                      ) : null}
-                      {publishedLayouts.map((layout) => (
+                      {layouts.map((layout) => (
                         <option
                           key={String(layout.id)}
                           value={String(layout.id)}
                         >
-                          {recordText(
-                            layout.publishedName,
-                            recordText(layout.name, String(layout.id)),
-                          )}
+                          {recordText(layout.name, String(layout.id))}
                         </option>
                       ))}
                     </Select>
@@ -11717,6 +11818,31 @@ function ScreenDetailPage() {
             </Card>
             {canWrite ? (
               <Card title={t("admin.screenDetail.supportedCommands")}>
+                <div className="button-row screen-detail-command-actions">
+                  <Field label={t("admin.screenDetail.playerLanguage")}>
+                    <Select
+                      value={playerLocale}
+                      disabled={busy}
+                      onChange={(event) => setPlayerLocale(event.target.value)}
+                    >
+                      {playerLocales.map((item) => (
+                        <option key={item.locale} value={item.locale}>
+                          {item.nativeName}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Button
+                    disabled={busy}
+                    onClick={() =>
+                      void sendCommand("set-language", {
+                        locale: playerLocale,
+                      })
+                    }
+                  >
+                    {t("admin.screenDetail.setPlayerLanguage")}
+                  </Button>
+                </div>
                 <div className="button-row screen-detail-command-actions">
                   <Button
                     disabled={busy}

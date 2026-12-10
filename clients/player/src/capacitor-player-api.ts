@@ -40,6 +40,7 @@ type PairClaimResponse = {
 type NativeCommand = {
   id: string
   type: string
+  payload?: Record<string, unknown>
 }
 
 type NativeHeartbeatResponse = {
@@ -54,6 +55,7 @@ type NativeHeartbeatResponse = {
   news?: unknown[]
   broadcast?: Record<string, unknown>
   logoBanner?: Record<string, unknown>
+  weather?: unknown[]
 }
 
 type PlayerLogPayload = {
@@ -91,18 +93,12 @@ type LocalStatus = {
 
 const pairingRequiredCodes = new Set([
   "DEVICE_AUTH_REQUIRED",
-  "DEVICE_REVOKED",
-  "INSTANCE_CONTEXT_REQUIRED",
-  "SCREEN_NOT_FOUND",
-  "DEVICE_KEY_UNAVAILABLE",
-  "DEVICE_KEY_INVALID",
 ])
 
 function isPairingRequired(error: unknown) {
   if (!error || typeof error !== "object") return false
   const failure = error as { status?: unknown; code?: unknown }
   return (
-    failure.status === 401 ||
     (typeof failure.code === "string" &&
       pairingRequiredCodes.has(failure.code))
   )
@@ -430,6 +426,7 @@ async function startPairing() {
               deviceName: `DK Player (${Capacitor.getPlatform()})`,
               platform: Capacitor.getPlatform(),
               publicKey: identity.publicKey,
+              ...(target.instanceId ? { instanceId: target.instanceId } : {}),
             },
           },
           false,
@@ -443,6 +440,7 @@ async function startPairing() {
             ticketId: ticket.ticketId,
             nonce: ticket.nonce,
             expiresAt: ticket.expiresAt,
+            reconnect: ticket.reconnect === true,
             state: "pending" as const,
           },
         }

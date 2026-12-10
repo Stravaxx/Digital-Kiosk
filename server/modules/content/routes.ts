@@ -448,20 +448,22 @@ export async function registerContentRoutes(app: FastifyInstance) {
       )
     }
     const now = new Date()
+    const version = (existing?.version || 0) + 1
     const record = await announcements.save({
       id: existing?.id || id || randomUUID(),
       instanceId,
       kind: "announcement",
       name: data.title,
       data,
-      version: (existing?.version || 0) + 1,
-      publishedData: existing?.publishedData ?? null,
-      publishedName: existing?.publishedName ?? null,
-      publishedVersion: existing?.publishedVersion ?? null,
-      publishedAt: existing?.publishedAt ?? null,
+      version,
+      publishedData: data.enabled ? data : null,
+      publishedName: data.enabled ? data.title : null,
+      publishedVersion: data.enabled ? version : null,
+      publishedAt: data.enabled ? now : null,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     })
+    app.realtime.publish(instanceId, "announcement")
     await audit(
       request,
       existing ? "update" : "create",
@@ -514,6 +516,7 @@ export async function registerContentRoutes(app: FastifyInstance) {
       })
       if (!record) throw new AppError(404, "NOT_FOUND", "Annonce introuvable.")
       await announcements.remove(record)
+      app.realtime.publish(instanceId, "announcement")
       await audit(request, "delete", "announcement", id, "success")
       return { removed: true }
     },
@@ -534,7 +537,9 @@ export async function registerContentRoutes(app: FastifyInstance) {
       const data = announcementDataSchema.parse(record.data)
       await validateContentTargets(data.screenIds, data.groupIds, instanceId)
       const now = new Date()
-      record.publishedData = data
+      record.data = { ...data, enabled: true }
+      record.version += 1
+      record.publishedData = record.data
       record.publishedName = record.name
       record.publishedVersion = record.version
       record.publishedAt = now
@@ -561,6 +566,9 @@ export async function registerContentRoutes(app: FastifyInstance) {
         instanceId,
       })
       if (!record) throw new AppError(404, "NOT_FOUND", "Annonce introuvable.")
+      const data = announcementDataSchema.parse(record.data)
+      record.data = { ...data, enabled: false }
+      record.version += 1
       record.publishedData = null
       record.publishedName = null
       record.publishedVersion = null

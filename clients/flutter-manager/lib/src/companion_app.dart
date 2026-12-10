@@ -2172,10 +2172,7 @@ class _ScreensPageState extends State<ScreensPage> {
       _lookupRequest = null;
     });
     if (ticket.ticketId != null) {
-      await _reviewPairing({
-        'id': ticket.ticketId,
-        if (ticket.deviceId != null) 'deviceName': ticket.deviceId,
-      });
+      await _openScannedTicket({'id': ticket.ticketId});
     } else if (RegExp(r'^\d{8}$').hasMatch(ticket.pin)) {
       _pinController.text = ticket.pin;
       await _lookupPin(confirmImmediately: true);
@@ -2199,7 +2196,7 @@ class _ScreensPageState extends State<ScreensPage> {
       context,
       CompanionMessage.scannedRequestExpired,
     );
-    final ticketId = _ticket?.ticketId;
+    final ticketId = _ticket?.ticketId ?? scannedRequest['id']?.toString();
     if (ticketId == null) return;
     try {
       if (_lookupRequest?['id']?.toString() == ticketId) {
@@ -2211,10 +2208,6 @@ class _ScreensPageState extends State<ScreensPage> {
         (request) => (request['id'] ?? request['ticketId']) == ticketId,
       );
       if (matches.isEmpty) {
-        if (scannedRequest['id']?.toString() == ticketId) {
-          await _reviewPairing(scannedRequest);
-          return;
-        }
         throw MobileApiException(requestExpired);
       }
 
@@ -2254,6 +2247,8 @@ class _ScreensPageState extends State<ScreensPage> {
   Future<void> _reviewPairing(Map<String, dynamic> request) async {
     final ticketId = (request['id'] ?? request['ticketId'])?.toString();
     if (ticketId == null) return;
+    final reconnecting = request['screenId'] is String &&
+        (request['screenId'] as String).isNotEmpty;
     var screenName = (request['deviceName'] ??
             request['name'] ??
             companionText(context, CompanionMessage.defaultPlayerName))
@@ -2263,7 +2258,9 @@ class _ScreensPageState extends State<ScreensPage> {
       builder: (context) => AlertDialog(
         title: Text(companionText(
           context,
-          CompanionMessage.pairingDecisionTitle,
+          reconnecting
+              ? CompanionMessage.reconnectingPlayer
+              : CompanionMessage.pairingDecisionTitle,
         )),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2272,16 +2269,22 @@ class _ScreensPageState extends State<ScreensPage> {
             Text((request['deviceName'] ?? request['name'] ?? ticketId)
                 .toString()),
             const SizedBox(height: 14),
-            TextFormField(
-              initialValue: screenName,
-              onChanged: (value) => screenName = value,
-              decoration: InputDecoration(
-                labelText: companionText(
-                  context,
-                  CompanionMessage.fleetDeviceName,
+            if (reconnecting)
+              Text(companionText(
+                context,
+                CompanionMessage.reconnectingPlayerHelp,
+              ))
+            else
+              TextFormField(
+                initialValue: screenName,
+                onChanged: (value) => screenName = value,
+                decoration: InputDecoration(
+                  labelText: companionText(
+                    context,
+                    CompanionMessage.fleetDeviceName,
+                  ),
                 ),
               ),
-            ),
             const SizedBox(height: 8),
             Text(companionText(
               context,
@@ -2300,7 +2303,12 @@ class _ScreensPageState extends State<ScreensPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, _PairingDecision.approve),
-            child: Text(companionText(context, CompanionMessage.approve)),
+            child: Text(companionText(
+              context,
+              reconnecting
+                  ? CompanionMessage.reconnectPlayer
+                  : CompanionMessage.approve,
+            )),
           ),
         ],
       ),
@@ -2327,7 +2335,9 @@ class _ScreensPageState extends State<ScreensPage> {
             context,
             decision == _PairingDecision.reject
                 ? CompanionMessage.playerRejected
-                : CompanionMessage.playerApproved,
+                : reconnecting
+                    ? CompanionMessage.playerReconnected
+                    : CompanionMessage.playerApproved,
           )),
         ));
       }

@@ -59,11 +59,7 @@ const includeDiscoveredServers =
   process.env.PLAYER_DISCOVER_ALL_SERVERS === "true"
 const pairingRequiredCodes = new Set([
   "DEVICE_AUTH_REQUIRED",
-  "DEVICE_REVOKED",
-  "INSTANCE_CONTEXT_REQUIRED",
-  "SCREEN_NOT_FOUND",
   "DEVICE_KEY_UNAVAILABLE",
-  "DEVICE_KEY_INVALID",
 ])
 let state = {
   serverUrl: configuredServerUrl,
@@ -220,8 +216,7 @@ async function central(
     )
     if (
       authenticated &&
-      (failure.status === 401 ||
-        pairingRequiredCodes.has(failure.body?.error?.code))
+      pairingRequiredCodes.has(failure.body?.error?.code)
     ) {
       await invalidateCredentials()
     }
@@ -257,6 +252,7 @@ async function startPairing() {
             deviceName: hostname(),
             platform: process.env.PLAYER_PLATFORM || platform(),
             publicKey: identity.publicKey,
+            ...(target.instanceId ? { instanceId: target.instanceId } : {}),
           }),
         },
         false,
@@ -267,6 +263,7 @@ async function startPairing() {
         pin: ticket.pin,
         nonce: ticket.nonce,
         expiresAt: ticket.expiresAt || ticket.expiration,
+        reconnect: ticket.reconnect === true,
       }
     } catch (error) {
       console.error(
@@ -424,6 +421,7 @@ function publicStatus() {
       ticketId: visibleTicket.ticketId,
       pin: visibleTicket.pin,
       expiresAt: visibleTicket.expiresAt,
+      reconnect: visibleTicket.reconnect === true,
       serverCount: tickets.length,
       state: aggregateTicketState,
     },

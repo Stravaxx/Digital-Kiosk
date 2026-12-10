@@ -102,6 +102,33 @@ function markup(
 }
 
 describe("player layout renderer", () => {
+  it("renders server-supplied weather without Player-side location or API requests", () => {
+    const html = markup(
+      [
+        widget("weather-id", "weather", {
+          latitude: 48.86,
+          longitude: 2.35,
+        }),
+      ],
+      {
+        weather: [
+          {
+            latitude: 48.86,
+            longitude: 2.35,
+            stale: false,
+            current: { temperature_2m: 12.5, weather_code: 2 },
+          },
+        ],
+      },
+    )
+
+    expect(html).toContain("13°C")
+    expect(playerRendererSource).not.toContain(
+      "https://api.open-meteo.com/v1/forecast",
+    )
+    expect(playerRendererSource).not.toContain("navigator.geolocation")
+  })
+
   it("selects active and upcoming events, then advances to the next eventful day", () => {
     const meeting = (
       id: string,
@@ -229,6 +256,7 @@ describe("player layout renderer", () => {
       format: "landscape" | "portrait",
       lowVision: boolean,
       schedule = meetings,
+      maxEvents = 20,
     ) =>
       renderToStaticMarkup(
         createElement(LayoutRenderer, {
@@ -245,7 +273,7 @@ describe("player layout renderer", () => {
                 widget("calendar", "calendar", {
                   displayMode: "room-schedule",
                   layoutComposition: "room-calendar",
-                  maxEvents: 20,
+                  maxEvents,
                 }),
               ],
             },
@@ -314,13 +342,22 @@ describe("player layout renderer", () => {
     expect(
       longLandscape.match(/<article class="layout-calendar__room-meeting/g),
     ).toHaveLength(16)
+    const limitedLandscape = renderCalendar(
+      "landscape",
+      false,
+      meetings,
+      1,
+    )
+    expect(
+      limitedLandscape.match(/<article class="layout-calendar__room-meeting/g),
+    ).toHaveLength(1)
     expect(longLandscape).not.toContain('class="layout-calendar__schedule"')
     expect(longLandscape).not.toContain("layout-calendar__track")
     expect(sharedRendererCss).toMatch(
-      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__group\s*\{[^}]*min-height:\s*max-content;[^}]*flex:\s*0 0 auto;/s,
+      /\.layout-calendar--room-schedule\.is-dedicated\s+\.layout-calendar__group\s*\{[^}]*flex:\s*1 1 0;[^}]*overflow:\s*hidden;/s,
     )
     expect(sharedRendererCss).toMatch(
-      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s*\{[^}]*min-height:\s*0;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/s,
+      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s,
     )
     expect(sharedRendererCss).toMatch(
       /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s+\.layout-calendar__room-meeting\s*\{[^}]*flex:\s*0 0 auto;/s,
@@ -351,7 +388,7 @@ describe("player layout renderer", () => {
       '.layout-renderer-preview[data-format="portrait"] .layout-calendar--room-schedule.is-dedicated',
     )
     expect(sharedRendererCss).toMatch(
-      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/s,
+      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;/s,
     )
   })
 
@@ -639,27 +676,18 @@ describe("player layout renderer", () => {
       'class="layout-calendar__hour is-end"',
       'class="layout-calendar__status"',
     ].map((field) => standardRow.indexOf(field))
-    const headingsStart = standardHtml.indexOf(
-      '<div class="layout-calendar__info-headings">',
-    )
-    const headingsEnd = standardHtml.indexOf("</div>", headingsStart)
-    const headings = standardHtml.slice(headingsStart, headingsEnd)
-    const headingOrder = [
-      "Salle",
-      "Étage / emplacement",
-      "Événement",
-      "Date",
-      "Début",
-      "Fin",
-      "État",
-    ].map((field) => headings.indexOf(field))
-
     expect(standardFieldOrder.every((position) => position >= 0)).toBe(true)
     expect(standardFieldOrder).toEqual(
       [...standardFieldOrder].sort((a, b) => a - b),
     )
-    expect(headingOrder.every((position) => position >= 0)).toBe(true)
-    expect(headingOrder).toEqual([...headingOrder].sort((a, b) => a - b))
+    expect(standardHtml).not.toContain("layout-calendar__info-headings")
+    expect(standardHtml).not.toContain("layout-calendar__portrait-columns")
+    expect(standardHtml).not.toContain("layout-calendar__columns")
+    expect(standardHtml).not.toContain("Étage / emplacement")
+    expect(playerRendererSource).toContain("scrollDistance / 30")
+    expect(sharedRendererCss).toContain(
+      "var(--room-group-scroll-duration, 24s) ease-in-out infinite alternate",
+    )
     expect(standardRow).toContain("Salle Atlas · 101")
     expect(standardRow).toContain("1er étage · Aile A")
 
@@ -734,7 +762,7 @@ describe("player layout renderer", () => {
     expect(standardHtml).not.toContain('class="layout-calendar__schedule"')
   })
 
-  it("places dedicated room-calendar headings above the title and preserves responsive variants", () => {
+  it("omits room-calendar column headings in every display format", () => {
     const renderCalendar = (
       format: "landscape" | "portrait" = "landscape",
       lowVision = false,
@@ -788,37 +816,16 @@ describe("player layout renderer", () => {
     }
 
     const landscape = renderCalendar()
-    const headingsStart = landscape.indexOf(
-      '<div class="layout-calendar__info-headings">',
-    )
-    const headingsEnd = landscape.indexOf("</div>", headingsStart)
-    const headings = landscape.slice(headingsStart, headingsEnd)
-
-    expect(headingsStart).toBeGreaterThanOrEqual(0)
-    expect(headingsStart).toBeLessThan(
-      landscape.indexOf('class="layout-calendar__identity"'),
-    )
-    expect(headingsStart).toBeLessThan(
-      landscape.indexOf('class="layout-calendar__header is-dedicated"'),
-    )
-    expect(headings).toContain("Salle")
-    expect(headings).toContain("Étage / emplacement")
-    expect(headings).toContain("Événement")
-    expect(headings).toContain("Date")
-    expect(headings).toContain("Début")
-    expect(headings).toContain("Fin")
-    expect(headings).toContain("État")
+    expect(landscape).not.toContain("layout-calendar__info-headings")
+    expect(landscape).not.toContain("layout-calendar__portrait-columns")
+    expect(landscape).not.toContain("layout-calendar__columns")
+    expect(landscape).not.toContain("Étage / emplacement")
 
     const portrait = renderCalendar("portrait")
     expect(portrait).toContain('data-format="portrait"')
-    expect(portrait).toContain('class="layout-calendar__portrait-columns"')
-    expect(portrait).toContain("Salle / emplacement / Événement")
-    expect(sharedRendererCss).toContain(
-      '.layout-renderer-preview[data-format="portrait"] .layout-calendar--room-schedule.is-dedicated .layout-calendar__info-headings {\n  display: none;',
-    )
-    expect(sharedRendererCss).toContain(
-      ".player--layout.is-calendar-only\n    .layout-calendar--room-schedule.is-dedicated\n    .layout-calendar__info-headings {\n    display: none;",
-    )
+    expect(portrait).not.toContain("layout-calendar__info-headings")
+    expect(portrait).not.toContain("layout-calendar__portrait-columns")
+    expect(portrait).not.toContain("Étage / emplacement")
 
     const lowVision = renderCalendar("landscape", true)
     expect(lowVision).not.toContain("layout-calendar__info-headings")
@@ -834,6 +841,15 @@ describe("player layout renderer", () => {
     expect(lowVision).toContain('class="layout-calendar__date"')
     expect(renderCalendar("landscape", false, false)).not.toContain(
       "layout-calendar__info-headings",
+    )
+    expect(sharedRendererCss).toMatch(
+      /\.layout-calendar--room-schedule\.is-dedicated\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;/s,
+    )
+    expect(sharedRendererCss).toContain(
+      'grid-template-areas:\n    "summary"\n    "schedule"\n    "note";',
+    )
+    expect(sharedRendererCss).toMatch(
+      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups,\s*\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__schedule,\s*\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__empty\s*\{[^}]*grid-area:\s*schedule;/s,
     )
   })
 
@@ -2701,8 +2717,8 @@ describe("player layout renderer", () => {
     expect(playerCss).toContain(
       ".meetings-track.animated { animation: meetingScroll 28s linear infinite; }",
     )
-    expect(playerCss).toContain(
-      ".layout-stage.is-low-vision *:not(.layout-calendar__track.is-animated)",
+    expect(playerCss).toMatch(
+      /\.layout-stage\.is-low-vision\s+\*:not\(\.layout-calendar__track\.is-animated\):not\(\s*\.layout-calendar__group-track\.is-animated\s*\),/s,
     )
     expect(playerCss).toContain(
       "50% { transform: translateY(calc(var(--meeting-scroll-distance) * -1)); }",

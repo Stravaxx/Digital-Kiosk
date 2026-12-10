@@ -11,7 +11,16 @@ function createHarness({
   platform = "win32",
   env = {},
   isPackaged = true,
-  fetchFn = async () => new Response("[]", { status: 200 }),
+  fetchFn = async () =>
+    new Response(
+      JSON.stringify([
+        {
+          tag_name: "v2.1.0",
+          assets: [{ name: "latest.yml" }],
+        },
+      ]),
+      { status: 200 },
+    ),
 } = {}) {
   const updater = new EventEmitter()
   const calls = []
@@ -95,6 +104,14 @@ test("checks, downloads, verifies and installs only after explicit confirmation"
   const available = await manager.check()
   assert.equal(available.status, "available")
   assert.equal(available.availableVersion, "2.1.0")
+  assert.deepEqual(calls[0], [
+    "feed",
+    {
+      provider: "generic",
+      url: "https://github.com/Stravaxx/Digital-Kiosk/releases/download/v2.1.0/",
+      channel: "latest",
+    },
+  ])
 
   assert.throws(manager.install, /Téléchargez et vérifiez/)
   const downloaded = await manager.download()
@@ -104,10 +121,44 @@ test("checks, downloads, verifies and installs only after explicit confirmation"
   const installing = manager.install()
   assert.equal(installing.status, "installing")
   assert.deepEqual(calls, [
+    [
+      "feed",
+      {
+        provider: "generic",
+        url: "https://github.com/Stravaxx/Digital-Kiosk/releases/download/v2.1.0/",
+        channel: "latest",
+      },
+    ],
     "check",
     "download",
     ["install", false, true],
   ])
+})
+
+test("does not request a missing update manifest from GitHub", async () => {
+  const { calls, manager } = createHarness({
+    fetchFn: async () =>
+      new Response(
+        JSON.stringify([
+          { tag_name: "v2.1.0", assets: [{ name: "Digital-Kiosk-Setup.exe" }] },
+        ]),
+        { status: 200 },
+      ),
+  })
+
+  await assert.rejects(manager.check(), /latest\.yml requis pour win32/)
+  assert.equal(manager.getStatus().status, "error")
+  assert.equal(calls.includes("check"), false)
+})
+
+test("reports the GitHub API status instead of surfacing a manifest 404", async () => {
+  const { calls, manager } = createHarness({
+    fetchFn: async () => new Response("Not Found", { status: 404 }),
+  })
+
+  await assert.rejects(manager.check(), /API GitHub a répondu HTTP 404/)
+  assert.equal(manager.getStatus().status, "error")
+  assert.equal(calls.includes("check"), false)
 })
 
 test("failed update requests remain visible and propagate errors", async () => {
@@ -135,6 +186,7 @@ test("update operations cannot overlap", async () => {
 
   const pendingCheck = manager.check()
   await assert.rejects(manager.check(), /opération de mise à jour est déjà en cours/)
+  await new Promise(setImmediate)
   finishCheck()
   await pendingCheck
 })
@@ -183,6 +235,7 @@ test("rollback verifies the selected older package before allowing installation"
     fetchFn: async () =>
       new Response(
         JSON.stringify([
+          { tag_name: "v2.1.0", assets: [{ name: "latest.yml" }] },
           { tag_name: "v1.9.0", assets: [{ name: "latest.yml" }] },
         ]),
         { status: 200 },
@@ -218,10 +271,9 @@ test("rollback verifies the selected older package before allowing installation"
   assert.deepEqual(calls.at(-1), [
     "feed",
     {
-      provider: "github",
-      owner: "Stravaxx",
-      repo: "Digital-Kiosk",
-      releaseType: "release",
+      provider: "generic",
+      url: "https://github.com/Stravaxx/Digital-Kiosk/releases/download/v2.1.0/",
+      channel: "latest",
     },
   ])
 })

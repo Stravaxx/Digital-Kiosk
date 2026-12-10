@@ -8,6 +8,7 @@ import {
 function announcement(
   id: string,
   publishedData: Record<string, unknown> | null,
+  data: Record<string, unknown> = publishedData ?? {},
 ): ResourceEntity {
   const timestamp = new Date("2026-10-26T08:00:00.000Z")
   return {
@@ -15,7 +16,7 @@ function announcement(
     instanceId: "instance-a",
     kind: "announcement",
     name: id,
-    data: {},
+    data,
     version: 1,
     publishedData,
     publishedName: id,
@@ -37,8 +38,8 @@ const activeAnnouncement = {
   enabled: true,
 }
 
-describe("published Player announcements", () => {
-  it("only returns active published content targeted to the current screen", () => {
+describe("scheduled Player announcements", () => {
+  it("only returns active saved content targeted to the current screen", () => {
     const records = [
       announcement("matching", activeAnnouncement),
       announcement("other-screen", {
@@ -69,6 +70,30 @@ describe("published Player announcements", () => {
         message: "Message actif",
       },
     ])
+  })
+
+  it("activates scheduled announcements from saved data without a publication snapshot", () => {
+    const records = [
+      announcement("scheduled", null, activeAnnouncement),
+      announcement(
+        "disabled",
+        null,
+        { ...activeAnnouncement, enabled: false },
+      ),
+      announcement(
+        "future",
+        null,
+        { ...activeAnnouncement, startsAt: "2026-10-26T10:00:00.000Z" },
+      ),
+    ]
+
+    expect(
+      currentAnnouncements(
+        records,
+        "00000000-0000-4000-8000-000000000001",
+        new Date("2026-10-26T09:30:00.000Z"),
+      ).map(({ id }) => id),
+    ).toEqual(["scheduled"])
   })
 
   it("orders urgent announcements ahead of high and normal priorities", () => {

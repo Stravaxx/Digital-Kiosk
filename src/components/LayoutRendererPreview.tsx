@@ -46,6 +46,8 @@ export function buildLayoutPreviewData(
 
 export function LayoutRendererPreview({
   preset,
+  layoutData,
+  layoutName,
   format,
   content,
   locale,
@@ -61,7 +63,9 @@ export function LayoutRendererPreview({
   t,
   onTextEdit,
 }: {
-  preset: LayoutCataloguePreset
+  preset?: LayoutCataloguePreset
+  layoutData?: Record<string, unknown>
+  layoutName?: string
   format: "landscape" | "portrait"
   content: Record<string, string>
   locale: string
@@ -86,8 +90,10 @@ export function LayoutRendererPreview({
   const canvasWidth = format === "portrait" ? 1080 : 1920
   const canvasHeight = format === "portrait" ? 1920 : 1080
   const data = useMemo(
-    () => buildLayoutPreviewData(preset, format, content, t),
-    [content, format, preset, t],
+    () =>
+      layoutData ??
+      (preset ? buildLayoutPreviewData(preset, format, content, t) : {}),
+    [content, format, layoutData, preset, t],
   )
   const screenData =
     screen && typeof screen.data === "object" && screen.data !== null
@@ -100,8 +106,11 @@ export function LayoutRendererPreview({
       ? (screenData.logoBanner as Record<string, unknown>)
       : undefined)
   const layout = useMemo(
-    () => ({ name: t(preset.titleKey), data }),
-    [data, preset.titleKey, t],
+    () => ({
+      name: layoutName ?? (preset ? t(preset.titleKey) : ""),
+      data,
+    }),
+    [data, layoutName, preset, t],
   )
   useClientLayoutEffect(() => {
     const frame = previewRef.current
@@ -132,7 +141,11 @@ export function LayoutRendererPreview({
       ref={previewRef}
       className="layout-renderer-preview"
       data-format={format}
-      aria-label={t("admin.layoutCatalogue.lockedPreview")}
+      aria-label={t(
+        layoutData
+          ? "admin.layoutCatalogue.savedPreview"
+          : "admin.layoutCatalogue.lockedPreview",
+      )}
     >
       <div
         className="layout-renderer-preview__canvas"

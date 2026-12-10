@@ -4,9 +4,9 @@
 
 Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 
-## v2.0.0 -
+## v2.0.5 - En cours d’intégration
 
-**Résumé de la version :** Digital Kiosk 2.0.0 modernise le runtime serveur,
+**Résumé de la version :** Digital Kiosk 2.0.5 modernise le runtime serveur,
 le panneau d’administration et les applications Player/Manager. Cette version
 apporte une base Fastify/TypeORM, des clients multiplateformes, un appairage
 renforcé et une chaîne de distribution vérifiée. La publication reste bloquée
@@ -49,6 +49,9 @@ Les validations ouvertes et leurs preuves attendues sont suivies dans la
 - Scripts documentés pour distinguer l'API/Panel Node natif, les shells Electron, le Player Capacitor et le client Flutter.
 - README mis à jour avec les prérequis, commandes de build par plateforme et limites de signature iOS.
 - Smoke test Electron packagé ajouté au job macOS de release après la création du paquet Admin.
+- Layouts utilisables dès leur sauvegarde, affectation réservée aux paramètres des écrans et aperçu des layouts sauvegardés dans l’administration.
+- Annonces activées selon leur programmation dès l’enregistrement, avec modification, retrait/réactivation et diffusion urgente sans étape de publication.
+- Diagnostic d’écran rendu plus lisible avec l’état de connexion et la dernière synchronisation.
 
 ### Suppressions
 

@@ -21,11 +21,6 @@ import {
 const backend = import.meta.env.VITE_PLAYER_BACKEND_URL || ""
 const pairingRequiredCodes = new Set([
   "DEVICE_AUTH_REQUIRED",
-  "DEVICE_REVOKED",
-  "INSTANCE_CONTEXT_REQUIRED",
-  "SCREEN_NOT_FOUND",
-  "DEVICE_KEY_UNAVAILABLE",
-  "DEVICE_KEY_INVALID",
 ])
 
 function currentPlayerApiRoot() {
@@ -38,9 +33,8 @@ export function isPlayerPairingRequired(error: unknown): boolean {
   if (!error || typeof error !== "object") return false
   const failure = error as { status?: unknown; code?: unknown }
   return (
-    failure.status === 401 ||
-    (typeof failure.code === "string" &&
-      pairingRequiredCodes.has(failure.code))
+    typeof failure.code === "string" &&
+    pairingRequiredCodes.has(failure.code)
   )
 }
 
@@ -49,6 +43,7 @@ export type PairingTicket = {
   pin: string
   expiresAt: string
   localOnly?: boolean
+  reconnect?: boolean
   serverCount?: number
   state?: "pending" | "approved" | "claimed" | "rejected" | "revoked" | "expired"
 }
@@ -65,6 +60,7 @@ type LocalStatus = {
 interface HeartbeatCommand {
   id: string
   type: string
+  payload?: Record<string, unknown>
 }
 
 interface HeartbeatResponse {
@@ -79,6 +75,7 @@ interface HeartbeatResponse {
   news?: unknown[]
   broadcast?: Record<string, unknown>
   logoBanner?: Record<string, unknown>
+  weather?: unknown[]
 }
 
 export interface PlayerRuntime {

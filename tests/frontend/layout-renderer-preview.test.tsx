@@ -201,6 +201,33 @@ describe("layout renderer preview", () => {
     expect(newsMarkup).toContain("La description de l’article.")
   })
 
+  it("renders a saved layout from its persisted data without reconstructing a preset", () => {
+    const savedData = createLockedPresetData(
+      "news",
+      "landscape",
+      { newsHeadline: "Titre enregistré" },
+      () => "saved-widget",
+    )
+    const html = renderAtViewport(1920, 1080, () =>
+      renderToStaticMarkup(
+        createElement(LayoutRendererPreview, {
+          layoutData: savedData,
+          layoutName: "Actualités enregistrées",
+          format: "landscape",
+          content: {},
+          locale: "fr-FR",
+          rooms: [],
+          now,
+          t: translate,
+        }),
+      ),
+    )
+
+    expect(html).toContain("Titre enregistré")
+    expect(html).toContain("Actualités enregistrées")
+    expect(html).toContain('aria-label="Aperçu du layout enregistré"')
+  })
+
   it("builds a dynamic-event layout without copying event details into saved content", () => {
     const data = createLockedPresetData(
       "dynamic-events",

@@ -314,58 +314,97 @@ function redactLogMessage(message: string) {
   )
 }
 
-const generalSettingSchema = z
+const instanceNameSettingSchema = z.string().trim().max(120)
+const localeSettingSchema = z.enum(["fr", "en"])
+const timeZoneSettingSchema = z.string().trim().max(100)
+const weatherLocationSettingSchema = z
   .object({
-    instanceName: z.string().trim().max(120).default(""),
-    locale: z.enum(["fr", "en"]).default("fr"),
-    timeZone: z.string().trim().max(100).default(""),
-    logoBanner: z
-      .object({
-        enabled: z.boolean().default(false),
-        caption: z.string().max(2000).default(""),
-        logos: z
-          .array(
-            z.object({
-              assetId: z.string().trim().min(1).max(128),
-              position: z.number().int().min(0).max(49),
-            }),
-          )
-          .max(50)
-          .default([]),
-      })
-      .default({ enabled: false, caption: "", logos: [] }),
+    id: z.number().int().positive(),
+    name: z.string().trim().min(1).max(120),
+    country: z.string().trim().min(1).max(120),
+    latitude: z.number().finite().min(-90).max(90),
+    longitude: z.number().finite().min(-180).max(180),
   })
   .strict()
+  .nullable()
+const logoBannerSettingSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    caption: z.string().max(2000).default(""),
+    logos: z
+      .array(
+        z.object({
+          assetId: z.string().trim().min(1).max(128),
+          position: z.number().int().min(0).max(49),
+        }),
+      )
+      .max(50)
+      .default([]),
+  })
   .superRefine((value, context) => {
-    const ids = value.logoBanner.logos.map((logo) => logo.assetId)
+    const ids = value.logos.map((logo) => logo.assetId)
     if (new Set(ids).size !== ids.length) {
       context.addIssue({
         code: "custom",
-        path: ["logoBanner", "logos"],
+        path: ["logos"],
         message: "Un logo ne peut apparaître qu’une seule fois.",
       })
     }
-    const positions = value.logoBanner.logos.map((logo) => logo.position)
+    const positions = value.logos.map((logo) => logo.position)
     if (new Set(positions).size !== positions.length) {
       context.addIssue({
         code: "custom",
-        path: ["logoBanner", "logos"],
+        path: ["logos"],
         message: "Chaque logo doit avoir une position distincte.",
       })
     }
   })
-  .superRefine((value, context) => {
-    if (!value.timeZone) return
-    try {
-      new Intl.DateTimeFormat("en", { timeZone: value.timeZone })
-    } catch {
-      context.addIssue({
-        code: "custom",
-        path: ["timeZone"],
-        message: "Le fuseau horaire n’est pas reconnu.",
-      })
-    }
+
+function validateTimeZone(
+  timeZone: string | undefined,
+  context: z.RefinementCtx,
+) {
+  if (!timeZone) return
+  try {
+    new Intl.DateTimeFormat("en", { timeZone })
+  } catch {
+    context.addIssue({
+      code: "custom",
+      path: ["timeZone"],
+      message: "Le fuseau horaire n’est pas reconnu.",
+    })
+  }
+}
+
+const generalSettingSchema = z
+  .object({
+    instanceName: instanceNameSettingSchema.default(""),
+    locale: localeSettingSchema.default("fr"),
+    timeZone: timeZoneSettingSchema.default(""),
+    weatherLocation: weatherLocationSettingSchema.default(null),
+    logoBanner: logoBannerSettingSchema.default({
+      enabled: false,
+      caption: "",
+      logos: [],
+    }),
   })
+  .strict()
+  .superRefine((value, context) =>
+    validateTimeZone(value.timeZone, context),
+  )
+
+const generalSettingPatchSchema = z
+  .object({
+    instanceName: instanceNameSettingSchema.optional(),
+    locale: localeSettingSchema.optional(),
+    timeZone: timeZoneSettingSchema.optional(),
+    weatherLocation: weatherLocationSettingSchema.optional(),
+    logoBanner: logoBannerSettingSchema.optional(),
+  })
+  .strict()
+  .superRefine((value, context) =>
+    validateTimeZone(value.timeZone, context),
+  )
 
 const allowedSystemKeys = new Set([
   "instance.general",
@@ -1036,6 +1075,7 @@ export async function registerOperationsRoutes(app: FastifyInstance) {
       instanceName: general?.data.instanceName || null,
       locale: general?.data.locale || "fr",
       timeZone: general?.data.timeZone || null,
+      weatherLocation: general?.data.weatherLocation || null,
       capabilities: {
         weatherProvider: true,
         oidc:
@@ -1578,15 +1618,17 @@ export async function registerOperationsRoutes(app: FastifyInstance) {
       let value: Record<string, unknown> = {}
       if (key === "instance.general") {
         const existing = await setting(app, key, instanceId)
-        const submitted = z.record(z.string(), z.unknown()).parse(request.body)
-        value = generalSettingSchema.parse({
+        const submitted = generalSettingPatchSchema.parse(request.body)
+        value = {
+          ...generalSettingSchema.parse({}),
           ...objectRecord(existing?.data),
           ...submitted,
-        })
-        const logoBanner = objectRecord(value.logoBanner)
-        const logos = Array.isArray(logoBanner.logos)
-          ? logoBanner.logos.map(objectRecord)
-          : []
+        }
+        const logoBanner = objectRecord(submitted.logoBanner)
+        const logos =
+          submitted.logoBanner && Array.isArray(logoBanner.logos)
+            ? logoBanner.logos.map(objectRecord)
+            : []
         const assetIds = logos.map((logo) => String(logo.assetId))
         if (assetIds.length) {
           const assets = await app.db.getRepository(Asset).find({

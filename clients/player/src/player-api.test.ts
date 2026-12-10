@@ -31,13 +31,19 @@ describe("Player API response validation", () => {
   })
 
   it("recognizes server responses that require a fresh pairing", () => {
-    expect(isPlayerPairingRequired({ status: 401 })).toBe(true)
+    expect(
+      isPlayerPairingRequired({
+        status: 401,
+        code: "DEVICE_AUTH_REQUIRED",
+      }),
+    ).toBe(true)
+    expect(isPlayerPairingRequired({ status: 401 })).toBe(false)
     expect(
       isPlayerPairingRequired({
         status: 409,
         code: "DEVICE_KEY_UNAVAILABLE",
       }),
-    ).toBe(true)
+    ).toBe(false)
     expect(
       isPlayerPairingRequired({
         status: 503,

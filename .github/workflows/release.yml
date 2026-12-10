@@ -694,6 +694,23 @@ jobs:
               "$OUTPUT"
           done
 
+      - name: Validate platform update manifests
+        shell: bash
+        run: |
+          for MANIFEST in \
+            latest.yml \
+            latest-mac.yml \
+            latest-linux.yml \
+            server-update-win32-x64.json \
+            server-update-linux-x64.json \
+            server-update-darwin-arm64.json \
+            server-update-darwin-x64.json; do
+            if [ ! -s "release-upload/$MANIFEST" ]; then
+              echo "::error::Required update manifest is missing or empty: $MANIFEST"
+              exit 1
+            fi
+          done
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:

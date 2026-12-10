@@ -11,7 +11,7 @@ const previewRendererCss = readFileSync(
 )
 
 describe("room calendar layout styles", () => {
-  it("keeps the header at the top and the reservation area scrollable", () => {
+  it("keeps the header fixed and independently animates overflowing event groups", () => {
     expect(sharedRendererCss).toMatch(
       /\.layout-calendar--room-schedule\.is-dedicated\s*\{[^}]*grid-template-rows: auto auto auto minmax\(0, 1fr\) auto;/s,
     )
@@ -22,8 +22,15 @@ describe("room calendar layout styles", () => {
       /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__card\s*\{[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto;/s,
     )
     expect(sharedRendererCss).toMatch(
-      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__pinned-groups\s*\{[^}]*overflow-y: auto;/s,
+      /\.layout-calendar--room-schedule\.is-dedicated \.layout-calendar__group\s*\{[^}]*flex: 1 1 0;[^}]*overflow: hidden;/s,
     )
+    expect(sharedRendererCss).toMatch(
+      /\.layout-calendar--room-schedule\.is-dedicated\s+\.layout-calendar__group-track\.is-animated\s*\{[^}]*ease-in-out infinite alternate;/s,
+    )
+    expect(sharedRendererCss).toMatch(
+      /@media \(max-aspect-ratio: 4\/3\)\s*\{[^}]*\.layout-calendar__group\s*\{[^}]*flex-grow: var\(--room-calendar-group-weight, 1\);/s,
+    )
+    expect(sharedRendererCss).toContain("@keyframes room-calendar-group-scroll")
   })
 
   it("keeps time ranges on one line and highlights cancelled rooms", () => {

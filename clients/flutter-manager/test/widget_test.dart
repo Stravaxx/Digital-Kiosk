@@ -523,6 +523,81 @@ void main() {
     session.dispose();
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
+  testWidgets('reconnects a known screen without changing its identity',
+      (WidgetTester tester) async {
+    TestWidgetsFlutterBinding.ensureInitialized()
+      ..platformDispatcher.localeTestValue = const Locale('fr', 'FR')
+      ..platformDispatcher.localesTestValue = const [Locale('fr', 'FR')];
+    addTearDown(() => pendingPairingIntent.value = null);
+    SharedPreferences.setMockInitialValues({
+      'server_url': 'https://kiosk.example.com',
+      'mobile.allow-insecure-http': true,
+    });
+    final requests = <http.Request>[];
+    final session = MobileSession(
+      vault: MemoryCredentialVault()
+        ..values['mobile.access-token'] = 'test-mobile-token',
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/health') {
+          return http.Response('{"ok":true}', 200);
+        }
+        if (request.url.path == '/api/mobile/connect/rotate') {
+          return http.Response('{"accessToken":"rotated-test-token"}', 200);
+        }
+        if (request.url.path == '/api/player/pair/requests') {
+          return http.Response(
+            '{"records":[{"id":"ticket-reconnect-123","deviceName":"Lobby Player","screenId":"screen-existing"}]}',
+            200,
+          );
+        }
+        if (request.url.path == '/api/player/pair/approve') {
+          return http.Response('{"reconnected":true}', 200);
+        }
+        return http.Response('{"records":[]}', 200);
+      }),
+    );
+    await session.restore();
+
+    await tester.pumpWidget(DigitalKioskManagerApp(session: session));
+    await tester.pumpAndSettle();
+    await tester.tap(_screenNavigationIcon(tester));
+    await tester.pumpAndSettle();
+    pendingPairingIntent.value = const PairingTicket(
+      pin: '12345678',
+      ticketId: 'ticket-reconnect-123',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Reconnecter ce Player existant'), findsOneWidget);
+    expect(
+      find.text(
+        'Le nom, l’identifiant et les affectations de cet écran seront conservés. Une nouvelle clé d’accès sera créée.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Nom de la machine'), findsNothing);
+    await tester.tap(find.text('Reconnecter'));
+    await tester.pumpAndSettle();
+
+    final approval = requests.singleWhere(
+      (request) => request.url.path == '/api/player/pair/approve',
+    );
+    expect(jsonDecode(approval.body), {
+      'ticketId': 'ticket-reconnect-123',
+      'screenName': 'Lobby Player',
+    });
+    expect(
+      find.text(
+        'Player reconnecté. Son nom et son identifiant sont conservés.',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    pendingPairingIntent.value = null;
+    session.dispose();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('does not expose QR scanning on macOS',
       (WidgetTester tester) async {
     TestWidgetsFlutterBinding.ensureInitialized()

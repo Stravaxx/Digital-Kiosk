@@ -1,6 +1,6 @@
 const supportedPlatforms = new Set(["win32", "darwin", "linux"])
 const githubReleasesUrl =
-  "https://api.github.com/repos/Stravaxx/Digital-Kiosk/releases?per_page=50"
+  "https://api.github.com/repos/Stravaxx/Digital-Kiosk/releases?per_page=100"
 const defaultFeed = {
   provider: "github",
   owner: "Stravaxx",
@@ -186,6 +186,64 @@ function createUpdateManager({
     }
   }
 
+  async function fetchReleases() {
+    if (typeof fetchFn !== "function") {
+      throw new Error("La liste des releases GitHub est indisponible.")
+    }
+    let response
+    try {
+      response = await fetchFn(githubReleasesUrl, {
+        headers: {
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "Digital-Kiosk-Desktop",
+        },
+        redirect: "error",
+        signal: AbortSignal.timeout(8_000),
+      })
+    } catch (error) {
+      throw new Error(
+        `Impossible de charger les releases GitHub : ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    if (!response.ok) {
+      throw new Error(
+        `L’API GitHub a répondu HTTP ${response.status} pour la liste des releases.`,
+      )
+    }
+    let releases
+    try {
+      releases = await response.json()
+    } catch {
+      throw new Error("GitHub a renvoyé un historique de releases invalide.")
+    }
+    if (!Array.isArray(releases)) {
+      throw new Error("GitHub a renvoyé un historique de releases invalide.")
+    }
+    return releases
+  }
+
+  function hasPlatformManifest(release) {
+    const tag = typeof release?.tag_name === "string" ? release.tag_name : ""
+    const metadataFile = channelFileForPlatform(platform)
+    return (
+      !release?.draft &&
+      !release?.prerelease &&
+      parseStableVersion(tag) !== null &&
+      Array.isArray(release.assets) &&
+      release.assets.some((asset) => asset?.name === metadataFile)
+    )
+  }
+
+  function useReleaseFeed(tag) {
+    updater.setFeedURL({
+      provider: "generic",
+      url: `https://github.com/Stravaxx/Digital-Kiosk/releases/download/${encodeURIComponent(tag)}/`,
+      channel: "latest",
+    })
+    rollbackFeedActive = true
+  }
+
   return {
     getStatus: snapshot,
     async check() {
@@ -193,7 +251,6 @@ function createUpdateManager({
       requireNoActiveOperation()
       activeOperation = "check"
       try {
-        restoreDefaultFeed()
         rollbackTarget = null
         updater.allowDowngrade = false
         publish({
@@ -203,15 +260,38 @@ function createUpdateManager({
           error: null,
           message: "Recherche d’une release GitHub…",
         })
+        const latestRelease = (await fetchReleases())
+          .filter(hasPlatformManifest)
+          .sort((left, right) =>
+            compareVersions(right.tag_name, left.tag_name),
+          )[0]
+        if (!latestRelease) {
+          throw new Error(
+            `Aucune release GitHub publiée ne contient le manifeste ${channelFileForPlatform(platform)} requis pour ${platform}.`,
+          )
+        }
+        useReleaseFeed(latestRelease.tag_name)
         await updater.checkForUpdates()
         return snapshot()
       } catch (error) {
+        let reportedError = error
+        try {
+          restoreDefaultFeed()
+        } catch (feedError) {
+          reportedError = new AggregateError(
+            [error, feedError],
+            "La vérification GitHub a échoué et le canal de mise à jour n’a pas pu être restauré.",
+          )
+        }
         publish({
           status: "error",
-          error: error instanceof Error ? error.message : String(error),
+          error:
+            reportedError instanceof Error
+              ? reportedError.message
+              : String(reportedError),
           message: "La vérification des mises à jour a échoué.",
         })
-        throw error
+        throw reportedError
       } finally {
         activeOperation = null
       }
@@ -269,50 +349,12 @@ function createUpdateManager({
     },
     async listRollbackVersions() {
       requireSupported()
-      if (typeof fetchFn !== "function") {
-        throw new Error("La liste des releases GitHub est indisponible.")
-      }
-      let response
-      try {
-        response = await fetchFn(githubReleasesUrl, {
-          headers: {
-            Accept: "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "Digital-Kiosk-Desktop",
-          },
-          redirect: "error",
-          signal: AbortSignal.timeout(8_000),
-        })
-      } catch (error) {
-        throw new Error(
-          `Impossible de charger les releases GitHub : ${error instanceof Error ? error.message : String(error)}`,
+      return (await fetchReleases())
+        .filter(
+          (release) =>
+            hasPlatformManifest(release) &&
+            compareVersions(release.tag_name, state.currentVersion) < 0,
         )
-      }
-      if (!response.ok) {
-        throw new Error(
-          `GitHub n’a pas pu fournir l’historique des releases (HTTP ${response.status}).`,
-        )
-      }
-      let releases
-      try {
-        releases = await response.json()
-      } catch {
-        throw new Error("GitHub a renvoyé un historique de releases invalide.")
-      }
-      if (!Array.isArray(releases)) {
-        throw new Error("GitHub a renvoyé un historique de releases invalide.")
-      }
-      const metadataFile = channelFileForPlatform(platform)
-      return releases
-        .filter((release) => {
-          const tag = typeof release?.tag_name === "string" ? release.tag_name : ""
-          return (
-            parseStableVersion(tag) &&
-            compareVersions(tag, state.currentVersion) < 0 &&
-            Array.isArray(release.assets) &&
-            release.assets.some((asset) => asset?.name === metadataFile)
-          )
-        })
         .map((release) => ({
           version: release.tag_name.replace(/^v/, ""),
           tag: release.tag_name,

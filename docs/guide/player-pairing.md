@@ -16,19 +16,19 @@ La découverte native est intégrée à Android et iOS. L’annonce DNS-SD expos
 
 ### API de pairing disponible
 
-Le serveur expose les routes `pair/init`, `pair/claim`, `pair/approve`, `pair/status` et `pair/revoke`. L’initialisation requiert le `deviceId` et le token du player. Elle génère un PIN à six chiffres, un identifiant de session, un nonce et une expiration comprise entre 30 secondes et cinq minutes.
+Le serveur expose les routes `pair/init`, `pair/status`, `pair/lookup`, `pair/approve`, `pair/reject`, `pair/claim` et `pair/revoke`. L’initialisation transmet le `deviceId`, la clé publique du Player et, si elle est connue, l’instance ciblée. Le serveur génère un PIN à huit chiffres, un ticket, un nonce et une expiration.
 
-Le payload QR actuellement renvoyé utilise `digital-kiosk://pair` avec `pairingSessionId`, `deviceId`, `pin`, `source` et une URL de secours vers `/screens`. Le serveur accepte un `pairingSessionId` ou un PIN pour consulter le statut ou réclamer la session. Après une réclamation réussie, il renvoie `sessionToken`, distinct de l’identifiant de session de pairing.
+Le Player conserve son identifiant et sa clé privée quand un jeton n’est plus accepté. Il affiche alors une demande de reconnexion. Si le serveur retrouve le même `deviceId`, la même empreinte de clé et l’écran existant, le compagnon marque la demande comme une reconnexion. Après validation du QR ou du PIN et approbation, le serveur conserve le nom, les affectations et l’UUID de l’écran, révoque ses anciens jetons actifs et en délivre un nouveau. Une clé différente ou un écran supprimé nécessite un nouvel appairage.
 
 ### Limites d’intégration mobile
 
-Le player web génère localement le QR avec l’URI `digital-kiosk://pair` et un fallback `/screens` sur l’origine serveur configurée. Le client Flutter dispose d’un scanner QR, d’une saisie PIN et d’un handler de lien configuré pour Android/iOS ; l’ouverture native redirige vers l’onglet Écrans et préremplit le ticket. Le fallback browser propose à la fois l’ouverture de l’application et l’approbation du même PIN dans le navigateur.
+Le player web génère un QR `digital-kiosk://pair` et affiche le même PIN à huit chiffres. Le client Flutter dispose d’un scanner QR, d’une saisie PIN et d’un handler de lien configuré pour Android/iOS. Le navigateur d’administration propose aussi la vérification du PIN. Pour un écran reconnu, ces deux parcours proposent une reconnexion sans créer un autre écran.
 
 Sur Safari, un QR de secours peut s’afficher sur une origine HTTP locale, mais les requêtes authentifiées du Player et du gestionnaire exigent HTTPS. Configurez TLS ou un reverse proxy HTTPS et définissez `PUBLIC_ORIGIN` sur cette origine.
 
 Le runner iOS simulateur a été compilé. Le build Android n’a pas pu être vérifié dans l’environnement courant, faute de SDK Android.
 
-Les routes actuelles ne valident pas le nonce lors de `claim`/`approve`, ne comptent pas les tentatives PIN et ne requièrent pas de session admin pour ces opérations. Ne pas exposer le pairing à un réseau non maîtrisé avant la finalisation de ces contrôles.
+La validation de la demande exige une session d’administration autorisée; le Player doit également prouver la possession de sa clé privée et du nonce associé au ticket. N’approuvez un ticket qu’après avoir vérifié le QR ou le PIN sur l’appareil visé.
 
 ### Gestion hors ligne
 
@@ -44,12 +44,12 @@ Le player n’est plus un composant intégré au serveur ; il garde en cache sur
 
 ## EN
 
-The player now keeps a durable identity made of `deviceId`, device name and token. That identity is restored from web storage and, on Windows Electron, from a dedicated local file store.
+The player keeps a durable `deviceId` and private key alongside its device name and token. If the server rejects the device token, it can create a reconnection request without changing that identity.
 
 The pairing API and mobile UI are wired:
 
-1. the player initializes a ticket and receives a session ID, six-digit PIN, QR URI and expiry,
+1. the player initializes a ticket and receives an eight-digit PIN, QR URI and expiry,
 2. Flutter scans the QR or accepts a PIN, and Android/iOS deep links open the pairing tab,
-3. the browser fallback opens the same ticket and can approve it without the mobile app,
-4. claim/approve return a `sessionToken`; consumed sessions cannot be claimed again,
-5. nonce validation and PIN attempt limits remain outstanding; the Android build still needs a configured SDK.
+3. the browser fallback can verify the same PIN,
+4. when `deviceId` and the public-key fingerprint match an existing screen, approval reuses its screen UUID, name, and assignments and replaces the device token,
+5. a different key or deleted screen follows the normal new-screen approval flow.

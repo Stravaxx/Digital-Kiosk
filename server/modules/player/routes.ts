@@ -4,7 +4,7 @@ import {
   randomUUID,
   verify as verifySignature,
 } from "node:crypto"
-import type { FastifyInstance } from "fastify"
+import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { In, IsNull, LessThan } from "typeorm"
 import {
@@ -60,6 +60,10 @@ import {
 } from "./presence.js"
 import { expandMeetingOccurrences } from "../scheduling/recurrence.js"
 import { renderRichContent } from "../content/rich-content.js"
+import {
+  getPlayerWeather,
+  playerWeatherLocations,
+} from "./weather.js"
 
 const ticketTtlMs = 5 * 60_000
 const maxPinAttempts = 5
@@ -119,6 +123,29 @@ async function publicLogoBanner(app: FastifyInstance, instanceId: string) {
   }
 }
 
+async function loadPlayerWeather(
+  request: FastifyRequest,
+  layoutData: unknown,
+  configuredLocation: unknown,
+) {
+  const locations = playerWeatherLocations(layoutData, configuredLocation)
+  return (
+    await Promise.all(
+      locations.map(async (location) => {
+        try {
+          return await getPlayerWeather(location)
+        } catch (error) {
+          request.log.warn(
+            { err: error, ...location },
+            "Weather provider unavailable for Player",
+          )
+          return null
+        }
+      }),
+    )
+  ).filter((report) => report !== null)
+}
+
 export function currentAnnouncements(
   records: ResourceEntity[],
   screenId: string,
@@ -128,8 +155,7 @@ export function currentAnnouncements(
   const priorityOrder = { urgent: 0, high: 1, normal: 2 } as const
   return records
     .flatMap((record) => {
-      if (!record.publishedData) return []
-      const parsed = announcementDataSchema.safeParse(record.publishedData)
+      const parsed = announcementDataSchema.safeParse(record.data)
       if (!parsed.success) return []
       const announcement = parsed.data
       const startsAt = Date.parse(announcement.startsAt)
@@ -276,27 +302,15 @@ function playerBroadcastSettings(record: ResourceEntity | null) {
   }
 }
 
-function publishedPlayerLayout(
+function assignedPlayerLayout(
   layout: ResourceEntity | null,
 ): ResourceEntity | null {
-  if (!layout) return null
-  if (layout.publishedData) {
-    return {
-      ...layout,
-      name: layout.publishedName || layout.name,
-      data: layout.publishedData,
-    }
-  }
-  return layout.data.state === "active" ? layout : null
+  return layout
 }
 
 function playerLayoutRevision(layout: ResourceEntity | null) {
   if (!layout) return null
-  return [
-    layout.id,
-    layout.publishedVersion ?? layout.version,
-    layout.publishedAt?.toISOString() ?? "",
-  ].join(":")
+  return [layout.id, layout.version, layout.updatedAt.toISOString()].join(":")
 }
 
 function playerCalendarRevision(
@@ -365,6 +379,7 @@ function publicTicket(ticket: {
           ? "expired"
           : ticket.state,
     screenId: ticket.screenId,
+    reconnect: Boolean(ticket.screenId),
     expiresAt: ticket.expiresAt,
     createdAt: ticket.createdAt,
   }
@@ -869,19 +884,51 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
         state: "revoked",
         updatedAt: new Date(),
       })
+      const history = await tickets.find({
+        where: { deviceId: input.deviceId },
+        order: { updatedAt: "DESC" },
+        take: 100,
+      })
+      const screenPairings = history.filter(
+        (pairing) => pairing.screenId && pairing.instanceId,
+      )
+      const knownInstances = new Set(
+        screenPairings.map((pairing) => pairing.instanceId),
+      )
+      const reconnectInstanceId =
+        input.instanceId ??
+        (knownInstances.size === 1 ? [...knownInstances][0] : undefined)
+      const previousPairing = reconnectInstanceId
+        ? screenPairings.find(
+            (pairing) => pairing.instanceId === reconnectInstanceId,
+          )
+        : undefined
+      const deviceFingerprint = sha256(input.publicKey.trim())
+      const canReconnect =
+        previousPairing !== undefined &&
+        previousPairing.deviceFingerprint === deviceFingerprint
+      const existingScreen =
+        canReconnect && previousPairing?.screenId && previousPairing.instanceId
+          ? await records.findOneBy({
+              id: previousPairing.screenId,
+              kind: "screen",
+              instanceId: previousPairing.instanceId,
+            })
+          : null
       const pin = randomPin()
       const nonce = randomToken()
       const now = new Date()
       const ticket = await tickets.save({
         id: randomUUID(),
         ...input,
+        instanceId: existingScreen ? previousPairing?.instanceId : null,
         pinHash: hashOpaque(pin, app.config.tokenPepper),
         nonceHash: hashOpaque(nonce, app.config.tokenPepper),
         state: "pending",
         attemptCount: 0,
-        deviceFingerprint: sha256(input.publicKey.trim()),
+        deviceFingerprint,
         approvedBy: null,
-        screenId: null,
+        screenId: existingScreen?.id ?? null,
         expiresAt: new Date(now.getTime() + ticketTtlMs),
         createdAt: now,
         updatedAt: now,
@@ -890,6 +937,8 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
         ticketId: ticket.id,
         pin,
         nonce,
+        screenId: ticket.screenId,
+        reconnect: Boolean(ticket.screenId),
         expiresAt: ticket.expiresAt,
       })
     },
@@ -995,24 +1044,41 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
         await tickets.save(ticket)
         throw new AppError(409, "PAIR_EXPIRED", "Cette demande a expiré.")
       }
-      await validateAssignments(input.roomId, input.layoutId, instanceId)
       const now = new Date()
-      const screen = await records.save({
-        id: randomUUID(),
-        instanceId,
-        kind: "screen",
-        name: input.screenName,
-        data: {
-          roomId: input.roomId,
-          layoutId: input.layoutId,
-          status: "pending",
-          platform: ticket.platform,
-          deviceName: ticket.deviceName,
-        },
-        version: 1,
-        createdAt: now,
-        updatedAt: now,
-      })
+      let screen: ResourceEntity
+      const reconnected = Boolean(ticket.screenId)
+      if (ticket.screenId) {
+        if (ticket.instanceId !== instanceId) {
+          throw new AppError(404, "PAIR_NOT_FOUND", "Demande introuvable.")
+        }
+        const existingScreen = await records.findOneBy({
+          id: ticket.screenId,
+          kind: "screen",
+          instanceId,
+        })
+        if (!existingScreen) {
+          throw new AppError(404, "SCREEN_NOT_FOUND", "Écran introuvable.")
+        }
+        screen = existingScreen
+      } else {
+        await validateAssignments(input.roomId, input.layoutId, instanceId)
+        screen = await records.save({
+          id: randomUUID(),
+          instanceId,
+          kind: "screen",
+          name: input.screenName,
+          data: {
+            roomId: input.roomId,
+            layoutId: input.layoutId,
+            status: "pending",
+            platform: ticket.platform,
+            deviceName: ticket.deviceName,
+          },
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        })
+      }
       ticket.state = "approved"
       ticket.instanceId = instanceId
       ticket.screenId = screen.id
@@ -1021,8 +1087,9 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
       await tickets.save(ticket)
       await audit(request, "approve", "pairing", ticket.id, "success", {
         screenId: screen.id,
+        reconnected,
       })
-      return { ticket: publicTicket(ticket), screen }
+      return { ticket: publicTicket(ticket), screen, reconnected }
     },
   )
 
@@ -1157,6 +1224,15 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
           screen.data = { ...screen.data, status: "offline" }
           screen.updatedAt = new Date()
           await screenRepository.save(screen)
+          await manager.getRepository(DeviceToken).update(
+            {
+              instanceId: ticket.instanceId,
+              deviceId: ticket.deviceId,
+              screenId: ticket.screenId,
+              revokedAt: IsNull(),
+            },
+            { revokedAt: new Date() },
+          )
           const rawToken = randomToken(48)
           const token = await manager.getRepository(DeviceToken).save({
             id: randomUUID(),
@@ -1270,7 +1346,7 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
           instanceId: device.instanceId,
         })
       : null
-    const layout = publishedPlayerLayout(draftLayout)
+    const layout = assignedPlayerLayout(draftLayout)
     const [
       storagePolicy,
       replacementSetting,
@@ -1363,8 +1439,15 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
 
   app.get("/api/player/context", async (request) => {
     const device = requireDevice(request)
-    const [rooms, meetings, groups, playlists, replacementSetting, logoBanner] =
-      await Promise.all([
+    const [
+      rooms,
+      meetings,
+      groups,
+      playlists,
+      replacementSetting,
+      logoBanner,
+      generalSetting,
+    ] = await Promise.all([
         records.findBy({ kind: "room", instanceId: device.instanceId }),
         records.findBy({ kind: "meeting", instanceId: device.instanceId }),
         records.findBy({ kind: "group", instanceId: device.instanceId }),
@@ -1378,6 +1461,14 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
           instanceId: device.instanceId,
         }),
         publicLogoBanner(app, device.instanceId || "default"),
+        records.findOneBy({
+          id: instanceResourceId(
+            device.instanceId || "default",
+            "instance.general",
+          ),
+          kind: "setting",
+          instanceId: device.instanceId,
+        }),
       ])
     const screen = await records.findOneBy({
       id: device.screenId,
@@ -1394,7 +1485,7 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
           instanceId: device.instanceId,
         })
       : null
-    const layout = publishedPlayerLayout(draftLayout)
+    const layout = assignedPlayerLayout(draftLayout)
     const widgets = Array.isArray(layout?.data.widgets)
       ? layout.data.widgets.filter(
           (widget): widget is Record<string, unknown> =>
@@ -1488,6 +1579,11 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
     const visibleMeetings = filteredMeetings.flatMap((meeting) =>
       expandMeetingOccurrences(meeting, recurrenceRange),
     )
+    const weather = await loadPlayerWeather(
+      request,
+      layout?.data,
+      generalSetting?.data.weatherLocation ?? screen?.data.weather,
+    )
     const visibleGroupIds = new Set<string>()
     for (const room of visibleRooms) {
       if (Array.isArray(room.data.groupIds)) {
@@ -1509,6 +1605,7 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
         : groups,
       playlists: visiblePlaylists,
       logoBanner,
+      weather,
       calendarRevision,
       serverTime: new Date().toISOString(),
     }
@@ -1806,6 +1903,7 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
       newsRecords,
       logoBanner,
       screenRoom,
+      generalSetting,
     ] = await Promise.all([
       assignedLayoutId
         ? records.findOneBy({
@@ -1845,10 +1943,23 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
             instanceId: device.instanceId,
           })
         : Promise.resolve(null),
+      records.findOneBy({
+        id: instanceResourceId(
+          device.instanceId || "default",
+          "instance.general",
+        ),
+        kind: "setting",
+        instanceId: device.instanceId,
+      }),
       ])
-    const layout = publishedPlayerLayout(layoutRecord)
+    const layout = assignedPlayerLayout(layoutRecord)
     const layoutRevision = playerLayoutRevision(layout)
     const calendarRevision = playerCalendarRevision(calendarRecords)
+    const weather = await loadPlayerWeather(
+      request,
+      layout?.data,
+      generalSetting?.data.weatherLocation ?? screen.data.weather,
+    )
     const announcementGroupIds = Array.isArray(screenRoom?.data.groupIds)
       ? screenRoom.data.groupIds.filter(
           (groupId): groupId is string => typeof groupId === "string",
@@ -1856,7 +1967,11 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
       : []
     return {
       accepted: true,
-      commands: pending.map(({ id, command }) => ({ id, type: command })),
+      commands: pending.map(({ id, command, payload }) => ({
+        id,
+        type: command,
+        payload,
+      })),
       contentReplacement: publicContentReplacement(replacement),
       announcements: currentAnnouncements(
         announcementRecords,
@@ -1867,6 +1982,7 @@ export async function registerPlayerRoutes(app: FastifyInstance) {
       news: currentNews(newsRecords),
       broadcast: playerBroadcastSettings(broadcast),
       logoBanner,
+      weather,
       layoutRevision,
       calendarRevision,
       displaySettings:

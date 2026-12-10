@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { ArrowLeft, ArrowUpRight, Check, LayoutTemplate, LockKeyhole, Plus, Send, Trash2 } from "lucide-react"
+import { ArrowLeft, ArrowUpRight, Check, LayoutTemplate, LockKeyhole, Plus, Trash2 } from "lucide-react"
 import {
   ApiError,
   useAdminApi,
@@ -7,10 +7,6 @@ import {
   type RetiredLayoutCleanupSummary,
 } from "../api/adminApi"
 import { randomUuid } from "../utils/randomUuid"
-import {
-  normalizeScreenDisplaySettings,
-  type PlayerDisplaySettings,
-} from "../../clients/player/src/layout-renderer"
 import { useLocale } from "../../localization/react"
 import { Badge, Button, Card, Field, Input, Notice, Select, Text, useDialogs } from "./ui"
 import { LayoutRendererPreview } from "./LayoutRendererPreview"
@@ -26,7 +22,6 @@ type SavedLayout = {
   id: string
   name: string
   data: Record<string, unknown>
-  publishedAt: string | null
   version?: number
 }
 
@@ -58,7 +53,6 @@ function readSavedLayout(record: ApiRecord): SavedLayout | null {
     id: record.id,
     name: record.name,
     data: isRecord(record.data) ? record.data : {},
-    publishedAt: typeof record.publishedAt === "string" ? record.publishedAt : null,
     ...(typeof record.version === "number" ? { version: record.version } : {}),
   }
 }
@@ -66,55 +60,6 @@ function readSavedLayout(record: ApiRecord): SavedLayout | null {
 function previewWidgetLabel(type: string, t: (key: string) => string) {
   const key = `admin.canvas.widgetTypes.${type === "logo-banner" ? "logoBanner" : type}`
   return t(key)
-}
-
-function ScreenAssignmentSelector({
-  screens,
-  selectedScreenIds,
-  onChange,
-  unavailable,
-  t,
-}: {
-  screens: ApiRecord[]
-  selectedScreenIds: string[]
-  onChange: (ids: string[]) => void
-  unavailable: boolean
-  t: (key: string) => string
-}) {
-  return (
-    <fieldset className="layout-catalogue__screen-assignment">
-      <legend>{t("admin.layoutCatalogue.screensLabel")}</legend>
-      <p>{t("admin.layoutCatalogue.screensHelp")}</p>
-      {unavailable ? (
-        <p role="status">{t("admin.layoutCatalogue.screensUnavailable")}</p>
-      ) : screens.length === 0 ? (
-        <p role="status">{t("admin.layoutCatalogue.noScreens")}</p>
-      ) : (
-        <div className="layout-catalogue__screen-list">
-          {screens.map((screen) => {
-            if (typeof screen.id !== "string" || typeof screen.name !== "string") return null
-            const checked = selectedScreenIds.includes(screen.id)
-            return (
-              <label key={screen.id}>
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() =>
-                    onChange(
-                      checked
-                        ? selectedScreenIds.filter((id) => id !== screen.id)
-                        : [...selectedScreenIds, screen.id as string],
-                    )
-                  }
-                />
-                <span>{screen.name}</span>
-              </label>
-            )
-          })}
-        </div>
-      )}
-    </fieldset>
-  )
 }
 
 export function LayoutCatalogue() {
@@ -125,10 +70,7 @@ export function LayoutCatalogue() {
   const [playlists, setPlaylists] = useState<ApiRecord[]>([])
   const [rooms, setRooms] = useState<RoomRecord[]>([])
   const [meetings, setMeetings] = useState<ApiRecord[]>([])
-  const [screens, setScreens] = useState<ApiRecord[]>([])
-  const [selectedScreenIds, setSelectedScreenIds] = useState<string[]>([])
   const [roomsUnavailable, setRoomsUnavailable] = useState(false)
-  const [screenLoadFailed, setScreenLoadFailed] = useState(false)
   const [playlistsUnavailable, setPlaylistsUnavailable] = useState(false)
   const [meetingsUnavailable, setMeetingsUnavailable] = useState(false)
   const [meetingsLoading, setMeetingsLoading] = useState(true)
@@ -146,7 +88,6 @@ export function LayoutCatalogue() {
   const [format, setFormat] = useState<"landscape" | "portrait">("landscape")
   const [content, setContent] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
-  const [publishingId, setPublishingId] = useState("")
   const [deletingId, setDeletingId] = useState("")
 
   useEffect(() => {
@@ -189,13 +130,6 @@ export function LayoutCatalogue() {
       .finally(() => {
         if (!controller.signal.aborted) setMeetingsLoading(false)
       })
-    loadAll(api, "screens", controller.signal)
-      .then((records) => {
-        if (!controller.signal.aborted) setScreens(records)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setScreenLoadFailed(true)
-      })
     api.retiredLayoutCleanupSummary(controller.signal)
       .then((summary) => {
         if (!controller.signal.aborted) setCleanupSummary(summary)
@@ -218,22 +152,11 @@ export function LayoutCatalogue() {
   const hasMediaSlot = selectedPreset?.widgets.some((item) => item.type === "media") ?? false
   const hasWayfindingSlot =
     selectedPreset?.widgets.some((item) => item.type === "wayfinding") ?? false
-  const previewScreen = screens.find(
-    (screen) =>
-      typeof screen.id === "string" &&
-      screen.id === selectedScreenIds[0] &&
-      typeof screen.name === "string",
-  )
-  const previewDisplaySettings: PlayerDisplaySettings | undefined = previewScreen
-    ? normalizeScreenDisplaySettings(previewScreen)
-    : undefined
-
   function choosePreset(preset: LayoutCataloguePreset) {
     setSelectedPreset(preset)
     setSelectedLayout(null)
     setName("")
     setContent({})
-    setSelectedScreenIds([])
     setError("")
     setMessage("")
   }
@@ -288,81 +211,8 @@ export function LayoutCatalogue() {
     }
   }
 
-  async function publish(layout: SavedLayout) {
-    if (deletingId) return
-    if (selectedScreenIds.length === 0) {
-      setError(t("admin.layoutCatalogue.screensRequired"))
-      return
-    }
-    setPublishingId(layout.id)
-    setError("")
-    setMessage("")
-    let assigned = 0
-    let publishedSuccessfully = false
-    try {
-      const response = await api.publishLayout(layout.id)
-      publishedSuccessfully = true
-      const updated = readSavedLayout(isRecord(response.record) ? response.record : response)
-      const publishedLayout = updated ?? {
-        ...layout,
-        publishedAt: new Date().toISOString(),
-      }
-      if (updated) {
-        setLayouts((current) => current.map((item) => item.id === updated.id ? updated : item))
-        setSelectedLayout(updated)
-      } else {
-        setLayouts((current) => current.map((item) => item.id === layout.id ? publishedLayout : item))
-        setSelectedLayout((current) => current?.id === layout.id ? publishedLayout : current)
-      }
-      for (const screenId of selectedScreenIds) {
-        const screen = screens.find((item) => item.id === screenId)
-        if (!screen || typeof screen.name !== "string") {
-          throw new Error(t("admin.layoutCatalogue.assignmentScreenMissing"))
-        }
-        const data = isRecord(screen.data) ? screen.data : {}
-        await api.update("screens", screenId, {
-          id: screenId,
-          name: screen.name,
-          ...(typeof data.roomId === "string" ? { roomId: data.roomId } : {}),
-          ...(data.format === "landscape" || data.format === "portrait" ? { format: data.format } : {}),
-          ...(isRecord(data.resolution) ? { resolution: data.resolution } : {}),
-          ...(isRecord(data.displaySettings) ? { displaySettings: data.displaySettings } : {}),
-          layoutId: layout.id,
-        })
-        setScreens((current) =>
-          current.map((item) =>
-            item.id === screenId
-              ? {
-                  ...item,
-                  data: {
-                    ...(isRecord(item.data) ? item.data : {}),
-                    layoutId: layout.id,
-                  },
-                }
-              : item,
-          ),
-        )
-        assigned += 1
-      }
-      setMessage(t("admin.layoutCatalogue.publishedAndAssigned", { count: assigned }))
-    } catch (caught) {
-      const detail = caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : t("admin.layoutCatalogue.publishFailed")
-      setError(
-        publishedSuccessfully
-          ? t("admin.layoutCatalogue.assignmentFailed", {
-              assigned,
-              total: selectedScreenIds.length,
-              detail,
-            })
-          : detail,
-      )
-    } finally {
-      setPublishingId("")
-    }
-  }
-
   async function deleteLayout(layout: SavedLayout) {
-    if (saving || publishingId || deletingId) return
+    if (saving || deletingId) return
     if (
       !(await confirm(
         t("admin.layoutCatalogue.confirmDelete", { name: layout.name }),
@@ -376,23 +226,7 @@ export function LayoutCatalogue() {
     try {
       await api.remove("layouts", layout.id)
       setLayouts((current) => current.filter((item) => item.id !== layout.id))
-      setScreens((current) =>
-        current.map((screen) => {
-          if (!isRecord(screen.data) || screen.data.layoutId !== layout.id) {
-            return screen
-          }
-          return {
-            ...screen,
-            data: {
-              ...screen.data,
-              layoutId: null,
-              currentLayoutId: null,
-            },
-          }
-        }),
-      )
       setSelectedLayout(null)
-      setSelectedScreenIds([])
       setMessage(t("admin.layoutCatalogue.deleted"))
     } catch (caught) {
       setError(
@@ -410,7 +244,6 @@ export function LayoutCatalogue() {
       !cleanupSummary ||
       cleanupSummary.layoutCount === 0 ||
       saving ||
-      publishingId ||
       deletingId ||
       cleaningUp
     ) {
@@ -458,32 +291,6 @@ export function LayoutCatalogue() {
       setLayouts((current) =>
         current.filter((layout) => !removedIds.has(layout.id)),
       )
-      setScreens((current) =>
-        current.map((screen) => {
-          if (!isRecord(screen.data)) return screen
-          const layoutId =
-            typeof screen.data.layoutId === "string"
-              ? screen.data.layoutId
-              : ""
-          const currentLayoutId =
-            typeof screen.data.currentLayoutId === "string"
-              ? screen.data.currentLayoutId
-              : ""
-          if (!removedIds.has(layoutId) && !removedIds.has(currentLayoutId)) {
-            return screen
-          }
-          return {
-            ...screen,
-            data: {
-              ...screen.data,
-              ...(removedIds.has(layoutId) ? { layoutId: null } : {}),
-              ...(removedIds.has(currentLayoutId)
-                ? { currentLayoutId: null }
-                : {}),
-            },
-          }
-        }),
-      )
       setCleanupSummary({
         layouts: [],
         screens: [],
@@ -521,14 +328,6 @@ export function LayoutCatalogue() {
 
   function openSavedLayout(layout: SavedLayout) {
     setSelectedLayout(layout)
-    setSelectedScreenIds(
-      screens
-        .filter((screen) => {
-          const data = isRecord(screen.data) ? screen.data : {}
-          return screen.id && data.layoutId === layout.id
-        })
-        .map((screen) => String(screen.id)),
-    )
     setError("")
     setMessage("")
   }
@@ -536,7 +335,6 @@ export function LayoutCatalogue() {
   function returnToCatalogue() {
     setSelectedPreset(null)
     setSelectedLayout(null)
-    setSelectedScreenIds([])
     setError("")
     setMessage("")
   }
@@ -598,32 +396,9 @@ export function LayoutCatalogue() {
                 {hasWayfindingSlot ? (
                   <>
                     <Field label={t("admin.layoutCatalogue.currentLocationLabel")} hint={t("admin.layoutCatalogue.currentLocationHelp")}>
-                      {previewScreen ? (
-                        <Text className="layout-catalogue__hint">
-                          {(() => {
-                            const screenData = isRecord(previewScreen.data)
-                              ? previewScreen.data
-                              : {}
-                            const currentRoom = rooms.find((room) =>
-                              typeof room.id === "string" &&
-                              room.id === screenData.roomId,
-                            )
-                            if (!currentRoom) return t("admin.layoutCatalogue.currentLocationUnavailable")
-                            const roomData = isRecord(currentRoom.data)
-                              ? currentRoom.data
-                              : {}
-                            return [
-                              typeof currentRoom.name === "string" ? currentRoom.name : "",
-                              typeof roomData.location === "string" ? roomData.location : "",
-                              typeof roomData.floor === "string" ? roomData.floor : "",
-                            ].filter(Boolean).join(" · ")
-                          })()}
-                        </Text>
-                      ) : (
-                        <Text className="layout-catalogue__hint">
-                          {t("admin.layoutCatalogue.currentLocationUnavailable")}
-                        </Text>
-                      )}
+                      <Text className="layout-catalogue__hint">
+                        {t("admin.layoutCatalogue.currentLocationUnavailable")}
+                      </Text>
                     </Field>
                     {[1, 2, 3, 4].map((number) => (
                       <div className="layout-catalogue__wayfinding-destination" key={number}>
@@ -676,13 +451,6 @@ export function LayoutCatalogue() {
                     ))}
                   </>
                 ) : null}
-                <ScreenAssignmentSelector
-                  screens={screens}
-                  selectedScreenIds={selectedScreenIds}
-                  onChange={setSelectedScreenIds}
-                  unavailable={screenLoadFailed}
-                  t={t}
-                />
                 {roomsUnavailable ? (
                   <Text role="status" className="layout-catalogue__hint">
                     {t("admin.layoutCatalogue.roomDetailsUnavailable")}
@@ -710,18 +478,11 @@ export function LayoutCatalogue() {
                 meetings={meetings}
                 meetingsLoading={meetingsLoading}
                 meetingsUnavailable={meetingsUnavailable}
-                screen={previewScreen}
-                displaySettings={previewDisplaySettings}
                 t={t}
               />
               <div className="layout-catalogue__preview-caption">
                 <LockKeyhole aria-hidden="true" />
                 <Text>{t("admin.layoutCatalogue.lockedPreview")}</Text>
-                {previewScreen ? (
-                  <Text>
-                    {t("admin.layoutCatalogue.previewScreen")}: {String(previewScreen.name)}
-                  </Text>
-                ) : null}
               </div>
             </Card>
           </div>
@@ -739,21 +500,26 @@ export function LayoutCatalogue() {
                   <Text>{t("admin.layoutCatalogue.legacyNotice")}</Text>
                 )}
               </div>
-              <Badge tone={selectedLayout.publishedAt ? "success" : "warning"}>
-                {selectedLayout.publishedAt ? t("admin.layoutCatalogue.publishedBadge") : t("admin.layoutCatalogue.draftBadge")}
-              </Badge>
             </div>
             <div className="layout-catalogue__legacy-meta">
               <span>{t("admin.layoutCatalogue.formatLabel")}: {selectedLayout.data.format === "portrait" ? t("admin.canvas.portrait") : t("admin.canvas.landscape")}</span>
               <span>{t("admin.layoutCatalogue.widgetCount", { count: Array.isArray(selectedLayout.data.widgets) ? selectedLayout.data.widgets.length : 0 })}</span>
             </div>
-            <ScreenAssignmentSelector
-              screens={screens}
-              selectedScreenIds={selectedScreenIds}
-              onChange={setSelectedScreenIds}
-              unavailable={screenLoadFailed}
-              t={t}
-            />
+            <Card className="layout-catalogue__preview-card" title={t("admin.layoutCatalogue.savedPreviewTitle")}>
+              <LayoutRendererPreview
+                layoutData={selectedLayout.data}
+                layoutName={selectedLayout.name}
+                format={selectedLayout.data.format === "portrait" ? "portrait" : "landscape"}
+                content={{}}
+                locale={locale}
+                rooms={rooms}
+                playlists={playlists}
+                meetings={meetings}
+                meetingsLoading={meetingsLoading}
+                meetingsUnavailable={meetingsUnavailable}
+                t={t}
+              />
+            </Card>
             <div className="layout-catalogue__legacy-widgets">
               <Text as="h3">{t("admin.layoutCatalogue.savedStructure")}</Text>
               {Array.isArray(selectedLayout.data.widgets) && selectedLayout.data.widgets.length ? (
@@ -787,20 +553,16 @@ export function LayoutCatalogue() {
               )}
             </div>
             <div className="layout-catalogue__actions">
-              <Button variant="primary" icon={<Send aria-hidden="true" />} onClick={() => void publish(selectedLayout)} disabled={Boolean(publishingId) || Boolean(deletingId) || screenLoadFailed || screens.length === 0}>
-                {publishingId === selectedLayout.id ? t("admin.layoutCatalogue.publishing") : t("admin.layoutCatalogue.publish")}
-              </Button>
               <Button
                 variant="danger"
                 icon={<Trash2 aria-hidden="true" />}
                 onClick={() => void deleteLayout(selectedLayout)}
-                disabled={Boolean(publishingId) || Boolean(deletingId)}
+                disabled={Boolean(deletingId)}
               >
                 {deletingId === selectedLayout.id
                   ? t("admin.layoutCatalogue.deleting")
                   : t("admin.layoutCatalogue.delete")}
               </Button>
-              <Text className="layout-catalogue__hint">{t("admin.layoutCatalogue.legacyPublishHelp")}</Text>
             </div>
           </Card>
         </div>
@@ -871,7 +633,7 @@ export function LayoutCatalogue() {
                 variant="danger"
                 icon={<Trash2 aria-hidden="true" />}
                 onClick={() => void cleanupRetiredLayouts()}
-                disabled={cleaningUp || Boolean(publishingId) || Boolean(deletingId)}
+                disabled={cleaningUp || Boolean(deletingId)}
               >
                 {cleaningUp
                   ? t("admin.layoutCatalogue.cleanupInProgress")
@@ -896,7 +658,6 @@ export function LayoutCatalogue() {
                       <strong>{layout.name}</strong>
                       <small>{layout.data.format === "portrait" ? t("admin.canvas.portrait") : t("admin.canvas.landscape")} · {t("admin.layoutCatalogue.widgetCount", { count: Array.isArray(layout.data.widgets) ? layout.data.widgets.length : 0 })}</small>
                     </span>
-                    <Badge tone={layout.publishedAt ? "success" : "warning"}>{layout.publishedAt ? t("admin.layoutCatalogue.publishedBadge") : t("admin.layoutCatalogue.draftBadge")}</Badge>
                     <ArrowUpRight aria-hidden="true" className="layout-catalogue__row-arrow" />
                   </button>
                 ))}

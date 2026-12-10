@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react"
 import {
   Cloud,
@@ -939,6 +940,82 @@ function DateWidget({
   return <time className="layout-date">{formatted}</time>
 }
 
+export function DefaultWelcomeScreen({
+  context,
+  displaySettings,
+  locale,
+  now,
+  t,
+}: {
+  context: unknown
+  displaySettings: PlayerDisplaySettings
+  locale: string
+  now: Date
+  t: Translate
+}) {
+  const [messageIndex, setMessageIndex] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setMessageIndex((index) => (index + 1) % 15),
+      60_000,
+    )
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const runtimeContext = isRecord(context) ? context : {}
+  const screen = isRecord(runtimeContext.screen) ? runtimeContext.screen : {}
+  const screenData = recordData(screen)
+  const weatherConfig = isRecord(screenData.weather)
+    ? screenData.weather
+    : { locationMode: "device" }
+
+  return (
+    <section
+      className="player-default-welcome"
+      data-display-theme={displaySettings.theme}
+      aria-label={t("player.screenContent")}
+    >
+      <div className="player-default-welcome__information">
+        <time
+          className="player-default-welcome__date"
+          dateTime={now.toISOString()}
+        >
+          {dateLabel(now, locale, undefined, "full")}
+        </time>
+        <time
+          className="player-default-welcome__clock"
+          dateTime={now.toISOString()}
+        >
+          {dateTime(now, locale)}
+        </time>
+        <WeatherWidget
+          config={weatherConfig}
+          context={context}
+          locale={locale}
+          t={t}
+          previewMode={false}
+          showUnavailableIcon
+          lowVision={displaySettings.lowVision}
+        />
+      </div>
+      <p
+        key={messageIndex}
+        className="player-default-welcome__message"
+        aria-live="polite"
+      >
+        {t(`player.welcomeMessage${String(messageIndex + 1).padStart(2, "0")}`)}
+      </p>
+      {displaySettings.logoBanner ? (
+        <LogoBannerTicker
+          context={context}
+          theme={displaySettings.theme}
+          previewMode={false}
+        />
+      ) : null}
+    </section>
+  )
+}
+
 function TextWidget({
   config,
   name,
@@ -1281,6 +1358,77 @@ function calendarMeetings(context: unknown, now: Date): CalendarMeeting[] {
     .sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime())
 }
 
+function AutoScrollMeetingGroup({
+  group,
+  label,
+  children,
+  animate,
+  itemCount,
+}: {
+  group: "started" | "upcoming"
+  label: string
+  children: ReactNode
+  animate: boolean
+  itemCount: number
+}) {
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const trackRef = useRef<HTMLDivElement | null>(null)
+  const [scrollDistance, setScrollDistance] = useState(0)
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    const track = trackRef.current
+    if (!viewport || !track) return
+    const measure = () =>
+      setScrollDistance(
+        getCalendarScrollDistance(track.scrollHeight, viewport.clientHeight),
+      )
+    measure()
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(measure)
+    observer?.observe(viewport)
+    observer?.observe(track)
+    window.addEventListener("resize", measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener("resize", measure)
+    }
+  }, [])
+
+  const durationSeconds = Math.max(14, scrollDistance / 30)
+  const trackStyle = {
+    "--room-group-scroll-distance": `${scrollDistance}px`,
+    "--room-group-scroll-duration": `${durationSeconds}s`,
+  } as CSSProperties
+  const groupStyle = {
+    "--room-calendar-group-weight": String(Math.max(1, itemCount)),
+  } as CSSProperties
+
+  return (
+    <section
+      className={`layout-calendar__group is-${group}`}
+      data-room-schedule-group={group}
+      data-room-schedule-scrolling={animate && scrollDistance > 0}
+      style={groupStyle}
+    >
+      <h3>{label}</h3>
+      <div className="layout-calendar__group-viewport" ref={viewportRef}>
+        <div
+          className={`layout-calendar__group-track${
+            animate && scrollDistance > 0 ? " is-animated" : ""
+          }`}
+          ref={trackRef}
+          style={trackStyle}
+        >
+          {children}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function CalendarWidget({
   config,
   context,
@@ -1331,7 +1479,7 @@ function CalendarWidget({
     roomSchedule && dedicatedCalendar
       ? selectRoomScheduleMeetings(allMeetings, now, timeZone || undefined)
       : null
-  const meetings = (
+  const selectedMeetings = (
     roomSchedule
       ? dedicatedCalendar
         ? (roomScheduleSelection?.meetings ?? [])
@@ -1341,7 +1489,8 @@ function CalendarWidget({
               dayKey(now, timeZone || undefined),
           )
       : allMeetings
-  ).slice(0, limit)
+  )
+  const meetings = selectedMeetings.slice(0, limit)
 
   useEffect(() => {
     if (
@@ -1521,6 +1670,7 @@ function CalendarWidget({
               </div>
               <WeatherWidget
                 config={weatherConfig}
+                context={context}
                 locale={activeLocale}
                 t={t}
                 previewMode={previewMode}
@@ -1913,12 +2063,6 @@ function CalendarWidget({
     const loading = isRecord(context) && context.meetingsLoading === true
     const unavailable =
       isRecord(context) && context.meetingsUnavailable === true
-    const showCalendarHeadings =
-      dedicatedCalendar &&
-      !lowVision &&
-      !loading &&
-      !unavailable &&
-      meetings.length > 0
     const runtimeContext = isRecord(context) ? context : {}
     const screen = isRecord(runtimeContext.screen) ? runtimeContext.screen : {}
     const screenData = isRecord(screen.data) ? screen.data : {}
@@ -1966,13 +2110,14 @@ function CalendarWidget({
             ? "player.roomCalendarUpcomingGroupOne"
             : "player.roomCalendarUpcomingGroup"
       return (
-        <section
-          className={`layout-calendar__group is-${group}`}
-          data-room-schedule-group={group}
+        <AutoScrollMeetingGroup
+          group={group}
+          label={t(labelKey, { count: groupMeetings.length })}
+          animate={!previewMode}
+          itemCount={groupMeetings.length}
         >
-          <h3>{t(labelKey, { count: groupMeetings.length })}</h3>
           {groupMeetings.map(renderMeeting)}
-        </section>
+        </AutoScrollMeetingGroup>
       )
     }
     const renderMeeting = (meeting: CalendarMeeting) => {
@@ -2115,25 +2260,6 @@ function CalendarWidget({
         }${lowVision ? " is-low-vision" : ""}`}
         aria-label={t("player.roomCalendarTitle")}
       >
-        {showCalendarHeadings ? (
-          <>
-            <div className="layout-calendar__info-headings">
-              <span>{t("player.roomCalendarRoomName")}</span>
-              <span>{t("player.roomCalendarFloor")}</span>
-              <span>{t("player.roomCalendarEvent")}</span>
-              <span>{t("player.roomCalendarDate")}</span>
-              <span>{t("player.roomCalendarStart")}</span>
-              <span>{t("player.roomCalendarEnd")}</span>
-              <span>{t("player.roomCalendarStatus")}</span>
-            </div>
-            <div className="layout-calendar__portrait-columns">
-              <span>
-                {t("player.roomCalendarRoom")} / {t("player.roomCalendarEvent")}
-              </span>
-              <span>{t("player.roomCalendarStatus")}</span>
-            </div>
-          </>
-        ) : null}
         {dedicatedCalendar ? (
           <div
             className={`layout-calendar__identity${
@@ -2185,6 +2311,7 @@ function CalendarWidget({
               </div>
               <WeatherWidget
                 config={isRecord(config.weather) ? config.weather : config}
+                context={context}
                 locale={activeLocale}
                 t={t}
                 previewMode={previewMode}
@@ -2251,16 +2378,6 @@ function CalendarWidget({
                     scheduleScrollDistance > 0 ? " is-animated" : ""
                   }`}
                 >
-                  <div className="layout-calendar__columns" aria-hidden="true">
-                    <span>{t("player.roomCalendarEvent")}</span>
-                    <span>{t("player.roomCalendarRoom")}</span>
-                    <span>{t("player.roomCalendarDate")}</span>
-                    <span>
-                      {t("player.roomCalendarStart")} →{" "}
-                      {t("player.roomCalendarEnd")}
-                    </span>
-                    <span>{t("player.roomCalendarStatus")}</span>
-                  </div>
                   {meetings.map(renderMeeting)}
                 </div>
               </div>
@@ -2625,6 +2742,7 @@ function AssetMedia({
 
 function WeatherWidget({
   config,
+  context,
   locale,
   t,
   previewMode,
@@ -2633,6 +2751,7 @@ function WeatherWidget({
   lowVision = false,
 }: {
   config: Record<string, unknown>
+  context: unknown
   locale: string
   t: Translate
   previewMode: boolean
@@ -2654,100 +2773,28 @@ function WeatherWidget({
     config.longitude <= 180
       ? config.longitude
       : null
-  const locationMode = config.locationMode === "device" ? "device" : "city"
-  const [weather, setWeather] = useState<CurrentWeather | null>(null)
-  const [status, setStatus] =
-    useState<"preview" | "loading" | "ready" | "stale" | "error">(
-      previewMode
-        ? "preview"
-        : locationMode === "city" && (latitude === null || longitude === null)
-          ? "error"
-          : "loading",
-    )
-  const weatherRef = useRef<CurrentWeather | null>(null)
-
-  useEffect(() => {
-    let active = true
-    const controller = new AbortController()
-    if (previewMode) {
-      weatherRef.current = null
-      setWeather(null)
-      setStatus("preview")
-      return () => controller.abort()
-    }
-    if (
-      (latitude === null || longitude === null) &&
-      locationMode !== "device"
-    ) {
-      weatherRef.current = null
-      setWeather(null)
-      setStatus("error")
-      return () => controller.abort()
-    }
-    weatherRef.current = null
-    setWeather(null)
-    setStatus("loading")
-    let coordinates =
-      latitude !== null && longitude !== null ? { latitude, longitude } : null
-    const refresh = async () => {
-      try {
-        if (!coordinates) {
-          if (!navigator.geolocation) {
-            throw new Error("Geolocation is unavailable")
-          }
-          coordinates = await new Promise<{
-            latitude: number
-            longitude: number
-          }>((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(
-              ({ coords }) => {
-                if (
-                  Number.isFinite(coords.latitude) &&
-                  Number.isFinite(coords.longitude) &&
-                  coords.latitude >= -90 &&
-                  coords.latitude <= 90 &&
-                  coords.longitude >= -180 &&
-                  coords.longitude <= 180
-                ) {
-                  resolve({
-                    latitude: coords.latitude,
-                    longitude: coords.longitude,
-                  })
-                } else {
-                  reject(new Error("Geolocation returned invalid coordinates"))
-                }
-              },
-              reject,
-              { timeout: 10_000, maximumAge: 15 * 60_000 },
-            )
-          })
-        }
-        const url = new URL("https://api.open-meteo.com/v1/forecast")
-        url.searchParams.set("latitude", String(coordinates.latitude))
-        url.searchParams.set("longitude", String(coordinates.longitude))
-        url.searchParams.set("current", "temperature_2m,weather_code")
-        url.searchParams.set("timezone", "auto")
-        const response = await fetch(url, { signal: controller.signal })
-        if (!response.ok) throw new Error(`Open-Meteo (${response.status})`)
-        const report = parseCurrentWeather(await response.json())
-        if (!report) throw new Error("Open-Meteo returned invalid weather data")
-        if (!active) return
-        weatherRef.current = report
-        setWeather(report)
-        setStatus("ready")
-      } catch {
-        if (!active || controller.signal.aborted) return
-        setStatus(weatherRef.current ? "stale" : "error")
-      }
-    }
-    void refresh()
-    const timer = window.setInterval(() => void refresh(), 15 * 60_000)
-    return () => {
-      active = false
-      window.clearInterval(timer)
-      controller.abort()
-    }
-  }, [latitude, longitude, locationMode, previewMode])
+  const weatherReports =
+    isRecord(context) && Array.isArray(context.weather)
+      ? context.weather.filter(isRecord)
+      : []
+  const weatherReport =
+    latitude !== null && longitude !== null
+      ? weatherReports.find(
+          (report) =>
+            typeof report.latitude === "number" &&
+            typeof report.longitude === "number" &&
+            report.latitude.toFixed(4) === latitude.toFixed(4) &&
+            report.longitude.toFixed(4) === longitude.toFixed(4),
+        )
+      : weatherReports[0]
+  const weather = parseCurrentWeather(weatherReport)
+  const status = previewMode
+    ? "preview"
+    : weather
+      ? weatherReport?.stale === true
+        ? "stale"
+        : "ready"
+      : "error"
 
   if (previewMode) {
     return (
@@ -2792,9 +2839,7 @@ function WeatherWidget({
           role="status"
           aria-live="polite"
         >
-          {status === "loading"
-            ? t("player.weatherLoading")
-            : t(unavailableLabelKey)}
+          {t(unavailableLabelKey)}
         </span>
       </div>
     )
@@ -3298,6 +3343,7 @@ function WidgetContent({
       return (
         <WeatherWidget
           config={widget.config}
+          context={context}
           locale={locale}
           t={t}
           previewMode={previewMode}

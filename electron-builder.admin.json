@@ -82,16 +82,16 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Digital Kiosk Desktop",
-    "artifactName": "Digital-Kiosk-Desktop-Setup-${version}.${ext}"
+    "shortcutName": "DK Server",
+    "artifactName": "DK-Server-Setup_${version}_${arch}.${ext}"
   },
   "portable": {
-    "artifactName": "Digital-Kiosk-Desktop-Portable-${version}.${ext}"
+    "artifactName": "DK-Server-Portable-${version}-${arch}.${ext}"
   },
   "dmg": {
-    "artifactName": "Digital-Kiosk-Desktop-${version}.${ext}"
+    "artifactName": "DK-Server-${version}-${arch}.${ext}"
   },
   "deb": {
-    "artifactName": "Digital-Kiosk-Desktop-${version}.${ext}"
+    "artifactName": "DK-Server-${version}-${arch}.${ext}"
   }
 }
