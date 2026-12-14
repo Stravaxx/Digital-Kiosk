@@ -246,16 +246,42 @@ export const meetingRecurrenceSchema = z
 export const meetingOccurrenceOverrideSchema = z
   .object({
     occurrenceStartsAt: timestampSchema,
+    startsAt: timestampSchema.optional(),
+    endsAt: timestampSchema.optional(),
     status: z
       .enum(["scheduled", "started", "cancelled", "completed"])
       .optional(),
     organizerNoShow: z.boolean().optional(),
   })
-  .refine(
-    (value) =>
-      value.status !== undefined || value.organizerNoShow !== undefined,
-    "Une exception doit modifier l’état ou l’absence de l’organisateur.",
-  )
+  .superRefine((value, context) => {
+    if (Boolean(value.startsAt) !== Boolean(value.endsAt)) {
+      context.addIssue({
+        code: "custom",
+        path: ["endsAt"],
+        message: "Une exception déplacée doit fournir un début et une fin.",
+      })
+    } else if (
+      value.startsAt &&
+      value.endsAt &&
+      Date.parse(value.endsAt) <= Date.parse(value.startsAt)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["endsAt"],
+        message: "La fin doit être postérieure au début.",
+      })
+    }
+    if (
+      value.status === undefined &&
+      value.organizerNoShow === undefined &&
+      value.startsAt === undefined
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Une exception doit modifier son horaire ou son état.",
+      })
+    }
+  })
 
 export const meetingSchema = z
   .object({
@@ -272,6 +298,7 @@ export const meetingSchema = z
     organizerNoShow: z.boolean().optional(),
     displayOnScreens: z.boolean().optional(),
     layoutId: idSchema.optional(),
+    externalUid: z.string().trim().min(1).max(255).optional(),
     recurrence: meetingRecurrenceSchema.optional(),
     occurrenceOverrides: z.array(meetingOccurrenceOverrideSchema).optional(),
   })

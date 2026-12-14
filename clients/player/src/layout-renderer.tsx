@@ -230,7 +230,7 @@ export function AnnouncementRegion({
       aria-live={hasUrgent ? "assertive" : "polite"}
       role={hasUrgent ? "alert" : "status"}
     >
-      {announcements.slice(0, 3).map((announcement) => (
+      {announcements.map((announcement) => (
         <article
           className={`player-announcement player-announcement--${announcement.priority}`}
           data-priority={announcement.priority}
@@ -547,6 +547,10 @@ export function isCalendarOnlyLayout(layout: unknown): boolean {
   const viewport = readViewportSize()
   const widgets = getLayoutWidgets(layout, viewport.width >= viewport.height)
   return widgets.length === 1 && widgets[0]?.type === "calendar"
+}
+
+export function isLowVisionLayout(layout: unknown): boolean {
+  return layoutData(layout)?.displayTemplate === "low-vision"
 }
 
 function mixedPlayerFlowRoles(widgets: Widget[]) {

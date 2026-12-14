@@ -17,6 +17,7 @@ import {
   clearMediaAssetCache,
   getMediaAssetWithCache,
 } from "./media-cache"
+import { clearPlayerRuntimeSnapshot } from "./runtime-cache"
 
 const backend = import.meta.env.VITE_PLAYER_BACKEND_URL || ""
 const pairingRequiredCodes = new Set([
@@ -137,6 +138,7 @@ export const resetPlayer = async () => {
     ? resetCapacitorPlayer()
     : request<LocalStatus>("/reset", { method: "POST" }))
   await clearMediaAssetCache()
+  clearPlayerRuntimeSnapshot()
   return status
 }
 export const runtime = async () => {
@@ -145,7 +147,10 @@ export const runtime = async () => {
       ? await getCapacitorRuntime()
       : await request<PlayerRuntime>("/runtime")
   } catch (error) {
-    if (isPlayerPairingRequired(error)) await clearMediaAssetCache()
+    if (isPlayerPairingRequired(error)) {
+      await clearMediaAssetCache()
+      clearPlayerRuntimeSnapshot()
+    }
     throw error
   }
 }
@@ -196,7 +201,10 @@ export const rotatePlayerToken = async () => {
           body: JSON.stringify({}),
         }, currentPlayerApiRoot())
   } catch (error) {
-    if (isPlayerPairingRequired(error)) await clearMediaAssetCache()
+    if (isPlayerPairingRequired(error)) {
+      await clearMediaAssetCache()
+      clearPlayerRuntimeSnapshot()
+    }
     throw error
   }
 }
@@ -227,7 +235,10 @@ export const getMediaAsset = async (assetId: string): Promise<Blob> => {
       return response.blob()
     })
   } catch (error) {
-    if (isPlayerPairingRequired(error)) await clearMediaAssetCache()
+    if (isPlayerPairingRequired(error)) {
+      await clearMediaAssetCache()
+      clearPlayerRuntimeSnapshot()
+    }
     throw error
   }
 }
@@ -250,7 +261,10 @@ export const heartbeat = async (
           }),
         }, currentPlayerApiRoot())
   } catch (error) {
-    if (isPlayerPairingRequired(error)) await clearMediaAssetCache()
+    if (isPlayerPairingRequired(error)) {
+      await clearMediaAssetCache()
+      clearPlayerRuntimeSnapshot()
+    }
     throw error
   }
 }

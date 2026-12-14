@@ -39,6 +39,12 @@ Les validations ouvertes et leurs preuves attendues sont suivies dans la
 
 ### Modifications
 
+- Présentation Player des annonces en zone dédiée selon le thème, avec typographie agrandie en mode basse vision et sans recouvrir le contenu.
+- Correction du décalage entre les jours affichés lundi→dimanche dans le calendrier et les jours de récurrence attendus par l’API dimanche→samedi.
+- Le calendrier utilise le fuseau horaire configuré pour l’instance pour ses plages, événements et saisies, y compris les transitions d’heure d’été.
+- Vue liste du calendrier filtrable par plage de dates et triable par nom ; l’annulation d’une série récurrente distingue une occurrence de la série entière.
+- La création d’un événement reprend la date de la vue calendrier active, et ajuste sa fin à une heure après le début si elle lui est antérieure.
+- Réduction du bundle d’installation Windows du serveur aux seules dépendances API/serveur, sans les modules UI inutilisés, et suppression de la copie redondante des dépendances.
 - Manifestes et lockfile racine alignés sur le runtime V2, ses dépendances et la version Node.js 22 minimum.
 - CI de sécurité planifiée chaque semaine, contrôles applicatifs exclus de ce cycle pour limiter les builds redondants, et releases bloquées tant que les contrôles de sécurité ou les tests Flutter échouent.
 - Nom du paquet Player aligné sur `digital-kiosk-player` et version Flutter CI alignée sur Flutter 3.44.8.

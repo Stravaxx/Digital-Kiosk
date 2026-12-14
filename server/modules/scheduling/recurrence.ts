@@ -442,55 +442,102 @@ export function expandMeetingOccurrences<T extends MeetingRecord>(
     timeZone,
     parsed.data,
   )
-
-  return candidates.flatMap((occurrenceStart) => {
-    const occurrenceEnd = new Date(
-      Date.parse(occurrenceStart) + duration,
-    ).toISOString()
+  const occurrenceOverrides = Array.isArray(record.data.occurrenceOverrides)
+    ? record.data.occurrenceOverrides
+    : []
+  for (const override of occurrenceOverrides) {
     if (
-      Date.parse(occurrenceStart) >= to ||
-      Date.parse(occurrenceEnd) <= from
+      typeof override !== "object" ||
+      override === null ||
+      !("occurrenceStartsAt" in override) ||
+      typeof override.occurrenceStartsAt !== "string"
     ) {
-      return []
+      continue
     }
-    const occurrenceOverride = Array.isArray(record.data.occurrenceOverrides)
-      ? record.data.occurrenceOverrides.find(
-          (override) =>
-            typeof override === "object" &&
-            override !== null &&
-            "occurrenceStartsAt" in override &&
-            override.occurrenceStartsAt === occurrenceStart,
-        )
-      : undefined
-    const occurrenceOverrideFields =
-      typeof occurrenceOverride === "object" &&
-      occurrenceOverride !== null
-        ? Object.fromEntries(
-            Object.entries(occurrenceOverride).filter(
-              ([key]) => key !== "occurrenceStartsAt",
-            ),
-          )
-        : {}
-    return [
-      {
-        ...record,
-        occurrenceId: `${record.id}@${occurrenceStart}`,
-        data: {
-          ...record.data,
-          ...occurrenceOverrideFields,
-          seriesStartsAt: record.data.seriesStartsAt || record.data.startsAt,
-          seriesEndsAt: record.data.seriesEndsAt || record.data.endsAt,
-          seriesStatus: record.data.status,
-          seriesOrganizerNoShow: false,
-          organizerNoShow:
-            typeof occurrenceOverride === "object" &&
-            occurrenceOverride !== null
-              ? occurrenceOverride.organizerNoShow === true
-              : false,
-          startsAt: occurrenceStart,
-          endsAt: occurrenceEnd,
+    const originalStart = Date.parse(override.occurrenceStartsAt)
+    const movedStart =
+      "startsAt" in override && typeof override.startsAt === "string"
+        ? Date.parse(override.startsAt)
+        : originalStart
+    const movedEnd =
+      "endsAt" in override && typeof override.endsAt === "string"
+        ? Date.parse(override.endsAt)
+        : movedStart + duration
+    if (
+      Number.isFinite(originalStart) &&
+      movedStart < to &&
+      movedEnd > from &&
+      !candidates.includes(new Date(originalStart).toISOString())
+    ) {
+      candidates.push(new Date(originalStart).toISOString())
+    }
+  }
+
+  return candidates
+    .sort((left, right) => Date.parse(left) - Date.parse(right))
+    .flatMap((occurrenceStart) => {
+      const occurrenceOverride = occurrenceOverrides.find(
+        (override) =>
+          typeof override === "object" &&
+          override !== null &&
+          "occurrenceStartsAt" in override &&
+          override.occurrenceStartsAt === occurrenceStart,
+      )
+      const overriddenStart =
+        typeof occurrenceOverride === "object" &&
+        occurrenceOverride !== null &&
+        "startsAt" in occurrenceOverride &&
+        typeof occurrenceOverride.startsAt === "string"
+          ? occurrenceOverride.startsAt
+          : occurrenceStart
+      const overriddenEnd =
+        typeof occurrenceOverride === "object" &&
+        occurrenceOverride !== null &&
+        "endsAt" in occurrenceOverride &&
+        typeof occurrenceOverride.endsAt === "string"
+          ? occurrenceOverride.endsAt
+          : new Date(Date.parse(overriddenStart) + duration).toISOString()
+      if (
+        Date.parse(overriddenStart) >= to ||
+        Date.parse(overriddenEnd) <= from
+      ) {
+        return []
+      }
+      const occurrenceOverrideFields =
+        typeof occurrenceOverride === "object" &&
+        occurrenceOverride !== null
+          ? Object.fromEntries(
+              Object.entries(occurrenceOverride).filter(
+                ([key]) =>
+                  key !== "occurrenceStartsAt" &&
+                  key !== "startsAt" &&
+                  key !== "endsAt",
+              ),
+            )
+          : {}
+      return [
+        {
+          ...record,
+          occurrenceId: `${record.id}@${occurrenceStart}`,
+          data: {
+            ...record.data,
+            ...occurrenceOverrideFields,
+            ...(record.data.status === "cancelled"
+              ? { status: "cancelled" }
+              : {}),
+            seriesStartsAt: record.data.seriesStartsAt || record.data.startsAt,
+            seriesEndsAt: record.data.seriesEndsAt || record.data.endsAt,
+            seriesStatus: record.data.status,
+            seriesOrganizerNoShow: false,
+            organizerNoShow:
+              typeof occurrenceOverride === "object" &&
+              occurrenceOverride !== null
+                ? occurrenceOverride.organizerNoShow === true
+                : false,
+            startsAt: overriddenStart,
+            endsAt: overriddenEnd,
+          },
         },
-      },
-    ]
-  })
+      ]
+    })
 }

@@ -8,6 +8,28 @@ const bundleRoot = path.join(projectRoot, "clients", "Manager", "app-bundle")
 const packageManifest = JSON.parse(
   fs.readFileSync(path.join(projectRoot, "package.json"), "utf-8"),
 )
+const serverDependencies = [
+  "@fastify/cookie",
+  "@fastify/helmet",
+  "@fastify/multipart",
+  "@fastify/rate-limit",
+  "@fastify/static",
+  "@fastify/websocket",
+  "argon2",
+  "better-sqlite3",
+  "bonjour-service",
+  "fastify",
+  "file-type",
+  "markdown-it",
+  "mysql2",
+  "nodemailer",
+  "openid-client",
+  "pdfkit",
+  "pg",
+  "sanitize-html",
+  "typeorm",
+  "zod",
+]
 const electronVersion = JSON.parse(
   fs.readFileSync(
     path.join(projectRoot, "node_modules", "electron", "package.json"),
@@ -46,7 +68,6 @@ async function prepare() {
       "dist",
       "server-dist",
       "node_modules",
-      "package.json",
       "package-lock.json",
     ]) {
       const source = requiredPath(relativePath)
@@ -62,6 +83,26 @@ async function prepare() {
       }
       fs.cpSync(source, target, copyOptions)
     }
+
+    const serverPackageManifest = {
+      ...packageManifest,
+      dependencies: Object.fromEntries(
+        serverDependencies.map((dependency) => {
+          const version = packageManifest.dependencies?.[dependency]
+          if (!version) {
+            throw new Error(
+              `Server bundle dependency is missing from package.json: ${dependency}`,
+            )
+          }
+          return [dependency, version]
+        }),
+      ),
+    }
+    delete serverPackageManifest.devDependencies
+    fs.writeFileSync(
+      path.join(stagingRoot, "package.json"),
+      `${JSON.stringify(serverPackageManifest, null, 2)}\n`,
+    )
 
     const serverLauncher = requiredPath(
       path.relative(projectRoot, path.join(__dirname, "start-server.cjs")),
@@ -88,9 +129,12 @@ async function prepare() {
       stagingRoot,
       "--omit=dev",
       "--no-bin-links",
+      "--no-audit",
+      "--no-fund",
+      "--ignore-scripts",
       "--legacy-peer-deps",
     ])
-    const missingDependencies = Object.keys(packageManifest.dependencies).filter(
+    const missingDependencies = serverDependencies.filter(
       (dependency) =>
         !fs.existsSync(
           path.join(stagingRoot, "node_modules", dependency, "package.json"),

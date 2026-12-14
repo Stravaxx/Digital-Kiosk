@@ -212,6 +212,11 @@ export interface AdminApi {
     payload: ApiRecord,
     signal?: AbortSignal,
   ): Promise<ApiRecord>
+  previewMeetings(payload: ApiRecord): Promise<{ records: ApiRecord[] }>
+  findMeetingConflicts(payload: ApiRecord): Promise<{ records: ApiRecord[] }>
+  importMeetings(
+    meetings: ApiRecord[],
+  ): Promise<{ imported: number; duplicates: number }>
   update(
     domain: string,
     id: string,
@@ -708,6 +713,21 @@ export const httpAdminApi: AdminApi = {
       method: "POST",
       body: JSON.stringify(payload),
       signal,
+    }),
+  previewMeetings: (payload) =>
+    request("meetings/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  findMeetingConflicts: (payload) =>
+    request("meetings/conflicts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  importMeetings: (meetings) =>
+    request("meetings/import", {
+      method: "POST",
+      body: JSON.stringify({ meetings }),
     }),
   update: (domain, id, payload, signal) =>
     request(`${pathFor(domain)}/${encodeURIComponent(id)}`, {

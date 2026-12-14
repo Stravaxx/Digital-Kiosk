@@ -64,6 +64,29 @@ import {
   useParams,
 } from "react-router-dom"
 import {
+  calendarWeekdaysFromRecurrence,
+  localDateTimeWeekday,
+  recurrenceWeekdaysFromCalendar,
+} from "./calendar-weekdays"
+import {
+  addDaysToDateTimeInput,
+  addHoursToDateTimeInput,
+  calendarEventStartDate,
+  dateRangeInTimeZone,
+  dateTimeInputInTimeZone,
+  dateTimeInputToIso,
+  ensureEndAfterStartInput,
+  formatDateTimeInput,
+  nextWholeHourInput,
+  startOfDateInTimeZone,
+} from "./calendar-timezone"
+import { exportCalendarIcs, parseCalendarIcs } from "./calendar-ical"
+import {
+  calendarNotificationSnapshot,
+  changedCalendarEvents,
+  upcomingCalendarReminders,
+} from "./calendar-notifications"
+import {
   ApiError,
   ApiProvider,
   useAdminApi,
@@ -3046,12 +3069,6 @@ function localDateValue(date: Date) {
   return `${year}-${month}-${day}`
 }
 
-function localDateTimeValue(value: unknown) {
-  const date = new Date(String(value || ""))
-  if (Number.isNaN(date.getTime())) return ""
-  return `${localDateValue(date)}T${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
-}
-
 function dateFilterValue(value: string, exclusiveEnd = false) {
   const date = new Date(`${value}T00:00:00`)
   if (exclusiveEnd) date.setDate(date.getDate() + 1)
@@ -3065,7 +3082,7 @@ function startOfWeek(date: Date) {
   return start
 }
 
-function rangeForCalendar(view: string, selectedDate: string) {
+function rangeForCalendar(view: string, selectedDate: string, timeZone: string) {
   const selected = new Date(`${selectedDate}T12:00:00`)
   if (Number.isNaN(selected.getTime())) return { from: "", to: "" }
   const from =
@@ -3088,7 +3105,10 @@ function rangeForCalendar(view: string, selectedDate: string) {
         : view === "week"
           ? new Date(from.getFullYear(), from.getMonth(), from.getDate() + 7)
           : new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1)
-  return { from: from.toISOString(), to: to.toISOString() }
+  return {
+    from: startOfDateInTimeZone(localDateValue(from), timeZone),
+    to: startOfDateInTimeZone(localDateValue(to), timeZone),
+  }
 }
 
 function CalendarPage() {
@@ -3098,9 +3118,15 @@ function CalendarPage() {
   const canWrite = usePermission("meetings:write")
   const [view, setView] = useState("list")
   const [selectedDate, setSelectedDate] = useState(() =>
-    localDateValue(new Date()),
+    dateTimeInputInTimeZone(
+      new Date().toISOString(),
+      Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    ).slice(0, 10),
   )
   const [roomId, setRoomId] = useState("")
+  const [listFrom, setListFrom] = useState("")
+  const [listTo, setListTo] = useState("")
+  const [listSort, setListSort] = useState<"asc" | "desc">("asc")
   const [rooms, setRooms] = useState<ApiRecord[]>([])
   const [creating, setCreating] = useState(false)
   const [wizardStep, setWizardStep] = useState(0)
@@ -3116,6 +3142,10 @@ function CalendarPage() {
   const [organizerNoShow, setOrganizerNoShow] = useState(false)
   const [startsAt, setStartsAt] = useState("")
   const [endsAt, setEndsAt] = useState("")
+  const [calendarTimeZone, setCalendarTimeZone] = useState(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  )
+  const [calendarTimeZoneLoaded, setCalendarTimeZoneLoaded] = useState(false)
   const [repeatFrequency, setRepeatFrequency] =
     useState<"none" | "daily" | "weekly" | "monthly" | "yearly">("none")
   const [repeatInterval, setRepeatInterval] = useState("1")
@@ -3128,15 +3158,50 @@ function CalendarPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [message, setMessage] = useState("")
+  const [cancellationTarget, setCancellationTarget] =
+    useState<ApiRecord | null>(null)
   const [meetingConflict, setMeetingConflict] =
     useState<MeetingVersionConflict | null>(null)
+  const [recurrencePreview, setRecurrencePreview] = useState<ApiRecord[]>([])
+  const [recurrencePreviewError, setRecurrencePreviewError] = useState("")
+  const [roomConflicts, setRoomConflicts] = useState<ApiRecord[]>([])
+  const [ignoreRoomConflicts, setIgnoreRoomConflicts] = useState(false)
+  const [editScopeTarget, setEditScopeTarget] = useState<ApiRecord | null>(null)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importRoomId, setImportRoomId] = useState("")
+  const [importing, setImporting] = useState(false)
+  const [notificationSettingsOpen, setNotificationSettingsOpen] =
+    useState(false)
+  const [notificationEnabled, setNotificationEnabled] = useState(
+    () => localStorage.getItem("digital-kiosk-calendar-notifications") === "enabled",
+  )
+  const [reminderMinutes, setReminderMinutes] = useState(() =>
+    Number(localStorage.getItem("digital-kiosk-calendar-reminder-minutes")) ||
+    15,
+  )
+  const previousCalendarSnapshot =
+    useRef<ReturnType<typeof calendarNotificationSnapshot> | null>(null)
+  const notifiedCalendarReminders = useRef(new Set<string>())
+  const importInput = useRef<HTMLInputElement>(null)
   const range = useMemo(
-    () => rangeForCalendar(view, selectedDate),
-    [selectedDate, view],
+    () => rangeForCalendar(view, selectedDate, calendarTimeZone),
+    [calendarTimeZone, selectedDate, view],
+  )
+  const listDateRangeInvalid = Boolean(listFrom && listTo && listTo < listFrom)
+  const listDateRangeIncomplete = Boolean(listFrom) !== Boolean(listTo)
+  const customListRange = useMemo(
+    () =>
+      listFrom && listTo && listTo >= listFrom
+        ? dateRangeInTimeZone(listFrom, listTo, calendarTimeZone)
+        : null,
+    [calendarTimeZone, listFrom, listTo],
   )
   const calendarFilters = useMemo(
-    () => ({ ...range, ...(roomId ? { roomId } : {}) }),
-    [range, roomId],
+    () => ({
+      ...(view === "list" && customListRange ? customListRange : range),
+      ...(roomId ? { roomId } : {}),
+    }),
+    [customListRange, range, roomId, view],
   )
   const {
     records,
@@ -3147,6 +3212,25 @@ function CalendarPage() {
     filters: calendarFilters,
     allPages: true,
   })
+  const sortedRecords = useMemo(
+    () =>
+      [...records].sort((left, right) => {
+        const leftTitle = recordText(
+          recordData(left).title,
+          recordText(left.name),
+        )
+        const rightTitle = recordText(
+          recordData(right).title,
+          recordText(right.name),
+        )
+        const comparison = leftTitle.localeCompare(rightTitle, locale, {
+          numeric: true,
+          sensitivity: "base",
+        })
+        return listSort === "asc" ? comparison : -comparison
+      }),
+    [listSort, locale, records],
+  )
 
   function resetRecurrence() {
     setRepeatFrequency("none")
@@ -3171,6 +3255,10 @@ function CalendarPage() {
     resetRecurrence()
     setWizardStep(0)
     setMeetingConflict(null)
+    setRecurrencePreview([])
+    setRecurrencePreviewError("")
+    setRoomConflicts([])
+    setIgnoreRoomConflicts(false)
   }
 
   useEffect(() => {
@@ -3189,6 +3277,183 @@ function CalendarPage() {
       })
     return () => controller.abort()
   }, [api, t])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api
+      .getSettings(controller.signal)
+      .then((settings) => {
+        const configuredTimeZone =
+          typeof settings.timeZone === "string" ? settings.timeZone.trim() : ""
+        const timeZone =
+          configuredTimeZone ||
+          Intl.DateTimeFormat().resolvedOptions().timeZone ||
+          "UTC"
+        new Intl.DateTimeFormat("en", { timeZone })
+        setCalendarTimeZone(timeZone)
+        setSelectedDate(
+          dateTimeInputInTimeZone(new Date().toISOString(), timeZone).slice(
+            0,
+            10,
+          ),
+        )
+        setCalendarTimeZoneLoaded(true)
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : t("admin.calendar.errors.timeZoneLoadFailed"),
+          )
+        }
+      })
+    return () => controller.abort()
+  }, [api, t])
+
+  useEffect(() => {
+    if (
+      !creating ||
+      wizardStep !== 2 ||
+      repeatFrequency === "none" ||
+      editingOccurrenceStart
+    ) {
+      setRecurrencePreview([])
+      setRecurrencePreviewError("")
+      return
+    }
+    let active = true
+    try {
+      const interval = Number(repeatInterval)
+      const recurrence = {
+        frequency: repeatFrequency,
+        interval,
+        ...(repeatFrequency === "weekly"
+          ? {
+              weekdays: recurrenceWeekdaysFromCalendar(
+                repeatWeekdays,
+                startsAt,
+              ),
+            }
+          : {}),
+        ...(repeatEnd === "until" ? { until: repeatUntil } : {}),
+        ...(repeatEnd === "count" ? { count: Number(repeatCount) } : {}),
+      }
+      void api
+        .previewMeetings({
+          title: title.trim(),
+          roomId: eventRoomId,
+          startsAt: dateTimeInputToIso(startsAt, calendarTimeZone),
+          endsAt: dateTimeInputToIso(endsAt, calendarTimeZone),
+          timeZone: calendarTimeZone,
+          recurrence,
+        })
+        .then((result) => {
+          if (!active) return
+          setRecurrencePreview(result.records)
+          setRecurrencePreviewError("")
+        })
+        .catch((cause: unknown) => {
+          if (!active) return
+          setRecurrencePreview([])
+          setRecurrencePreviewError(
+            cause instanceof Error
+              ? cause.message
+              : t("admin.calendar.errors.recurrencePreviewFailed"),
+          )
+        })
+    } catch (cause) {
+      setRecurrencePreview([])
+      setRecurrencePreviewError(
+        cause instanceof Error
+          ? cause.message
+          : t("admin.calendar.errors.recurrencePreviewFailed"),
+      )
+    }
+    return () => {
+      active = false
+    }
+  }, [
+    api,
+    calendarTimeZone,
+    creating,
+    editingOccurrenceStart,
+    eventRoomId,
+    repeatCount,
+    repeatEnd,
+    repeatFrequency,
+    repeatInterval,
+    repeatUntil,
+    repeatWeekdays,
+    startsAt,
+    endsAt,
+    title,
+    t,
+    wizardStep,
+  ])
+
+  useEffect(() => {
+    setIgnoreRoomConflicts(false)
+    setRoomConflicts([])
+  }, [
+    eventRoomId,
+    endsAt,
+    repeatCount,
+    repeatEnd,
+    repeatFrequency,
+    repeatInterval,
+    repeatUntil,
+    repeatWeekdays,
+    startsAt,
+  ])
+
+  useEffect(() => {
+    if (!notificationEnabled || !("Notification" in window)) return
+    if (Notification.permission !== "granted") return
+
+    const snapshot = calendarNotificationSnapshot(records)
+    if (previousCalendarSnapshot.current) {
+      const changes = changedCalendarEvents(
+        previousCalendarSnapshot.current,
+        snapshot,
+      )
+      for (const change of changes) {
+        new Notification(
+          change.kind === "cancelled"
+            ? t("admin.calendar.notificationCancelled")
+            : t("admin.calendar.notificationUpdated"),
+          {
+            body: change.event.title,
+            tag: `digital-kiosk-${change.event.id}-${change.kind}`,
+          },
+        )
+      }
+    }
+    previousCalendarSnapshot.current = snapshot
+
+    for (const event of upcomingCalendarReminders(
+      snapshot.values(),
+      new Date(),
+      reminderMinutes,
+      notifiedCalendarReminders.current,
+    )) {
+      const key = `${event.id}:${event.startsAt}`
+      notifiedCalendarReminders.current.add(key)
+      new Notification(t("admin.calendar.notificationReminder"), {
+        body: `${event.title} · ${new Date(event.startsAt).toLocaleString(locale, {
+          timeZone: calendarTimeZone,
+        })}`,
+        tag: `digital-kiosk-${key}`,
+      })
+    }
+  }, [
+    calendarTimeZone,
+    locale,
+    notificationEnabled,
+    records,
+    reminderMinutes,
+    t,
+  ])
 
   function changePeriod(direction: number) {
     const date = new Date(`${selectedDate}T12:00:00`)
@@ -3215,13 +3480,26 @@ function CalendarPage() {
       setError(t("admin.calendar.errors.roomTimeRequired"))
       return
     }
+    if (!calendarTimeZoneLoaded || !calendarTimeZone) {
+      setError(t("admin.calendar.errors.timeZoneLoadFailed"))
+      return
+    }
+    let startsAtIso: string
+    let endsAtIso: string
+    try {
+      startsAtIso = dateTimeInputToIso(startsAt, calendarTimeZone)
+      endsAtIso = dateTimeInputToIso(endsAt, calendarTimeZone)
+    } catch {
+      setError(t("admin.calendar.errors.invalidTimeInTimeZone"))
+      return
+    }
+    if (Date.parse(endsAtIso) <= Date.parse(startsAtIso)) {
+      setError(t("admin.calendar.errors.endAfterStart"))
+      return
+    }
     if (wizardStep === 1) {
       setError("")
       setWizardStep(2)
-      return
-    }
-    if (new Date(endsAt).getTime() <= new Date(startsAt).getTime()) {
-      setError(t("admin.calendar.errors.endAfterStart"))
       return
     }
     const interval = Number(repeatInterval)
@@ -3261,10 +3539,10 @@ function CalendarPage() {
             interval,
             ...(repeatFrequency === "weekly"
               ? {
-                  weekdays:
-                    repeatWeekdays.length > 0
-                      ? repeatWeekdays
-                      : [new Date(startsAt).getDay()],
+                  weekdays: recurrenceWeekdaysFromCalendar(
+                    repeatWeekdays,
+                    startsAt,
+                  ),
                 }
               : {}),
             ...(repeatEnd === "until" ? { until: repeatUntil } : {}),
@@ -3283,6 +3561,8 @@ function CalendarPage() {
           const next: ApiRecord = {
             ...(current || {}),
             occurrenceStartsAt: editingOccurrenceStart,
+            startsAt: startsAtIso,
+            endsAt: endsAtIso,
           }
           if (organizerNoShow) next.organizerNoShow = true
           else delete next.organizerNoShow
@@ -3291,36 +3571,63 @@ function CalendarPage() {
               (override) =>
                 override.occurrenceStartsAt !== editingOccurrenceStart,
             ),
-            ...(next.status !== undefined || next.organizerNoShow === true
+            ...(next.status !== undefined ||
+            next.organizerNoShow === true ||
+            next.startsAt !== undefined
               ? [next]
               : []),
           ]
         })()
       : currentOverrides
+    const seriesData = editing ? recordData(editing) : null
+    const occurrenceOnly = Boolean(editingOccurrenceStart && seriesData)
     const payload: ApiRecord = {
-      title: title.trim(),
-      roomId: eventRoomId,
-      startsAt: new Date(startsAt).toISOString(),
-      endsAt: new Date(endsAt).toISOString(),
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+      title: occurrenceOnly
+        ? recordText(seriesData?.title, recordText(editing?.name, ""))
+        : title.trim(),
+      roomId: occurrenceOnly ? String(seriesData?.roomId || "") : eventRoomId,
+      startsAt: occurrenceOnly
+        ? String(seriesData?.startsAt || startsAtIso)
+        : startsAtIso,
+      endsAt: occurrenceOnly
+        ? String(seriesData?.endsAt || endsAtIso)
+        : endsAtIso,
+      timeZone: occurrenceOnly
+        ? String(seriesData?.timeZone || calendarTimeZone)
+        : calendarTimeZone,
       status:
-        editing &&
-        (recordData(editing).status === "started" ||
-          recordData(editing).status === "cancelled" ||
-          recordData(editing).status === "completed")
-          ? recordData(editing).status
+        seriesData &&
+        (seriesData.status === "started" ||
+          seriesData.status === "cancelled" ||
+          seriesData.status === "completed")
+          ? seriesData.status
           : "scheduled",
       organizerNoShow: recurrence ? false : organizerNoShow,
-      displayOnScreens,
+      displayOnScreens: occurrenceOnly
+        ? seriesData?.displayOnScreens !== false
+        : displayOnScreens,
+      ...(typeof seriesData?.externalUid === "string"
+        ? { externalUid: seriesData.externalUid }
+        : {}),
       ...(recurrence ? { recurrence, occurrenceOverrides } : {}),
     }
     setSaving(true)
     setError("")
     setMessage("")
+    setRoomConflicts([])
+    setIgnoreRoomConflicts(false)
     setMeetingConflict((current) =>
       current ? { ...current, error: "" } : current,
     )
     try {
+      if (!ignoreRoomConflicts) {
+        const conflictResult = await api.findMeetingConflicts(payload)
+        if (conflictResult.records.length) {
+          setRoomConflicts(conflictResult.records)
+          setSaving(false)
+          return
+        }
+      }
       if (editing?.id) {
         await saveMeetingVersion(
           api,
@@ -3392,6 +3699,67 @@ function CalendarPage() {
     }
   }
 
+  function exportCalendar() {
+    if (!records.length) {
+      setMessage(t("admin.calendar.exportEmpty"))
+      return
+    }
+    const blob = new Blob([exportCalendarIcs(records, rooms)], {
+      type: "text/calendar;charset=utf-8",
+    })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = `digital-kiosk-${selectedDate}.ics`
+    anchor.click()
+    URL.revokeObjectURL(url)
+    setMessage(t("admin.calendar.exportReady"))
+  }
+
+  async function importCalendar() {
+    if (!importFile || !importRoomId || !canWrite || importing) return
+    setImporting(true)
+    setError("")
+    setMessage("")
+    try {
+      const parsedEvents = parseCalendarIcs(
+        await importFile.text(),
+        calendarTimeZone,
+      )
+      const importedEvents: ApiRecord[] = parsedEvents.map((event) => ({
+        title: event.title,
+        roomId: importRoomId,
+        startsAt: event.startsAt,
+        endsAt: event.endsAt,
+        timeZone: event.timeZone,
+        status: event.status,
+        externalUid: event.uid,
+        displayOnScreens: true,
+        ...(event.recurrence ? { recurrence: event.recurrence } : {}),
+        ...(event.occurrenceOverrides
+          ? { occurrenceOverrides: event.occurrenceOverrides }
+          : {}),
+      }))
+      const result = await api.importMeetings(importedEvents)
+      setMessage(
+        t("admin.calendar.importComplete", {
+          imported: result.imported,
+          duplicates: result.duplicates,
+        }),
+      )
+      setImportFile(null)
+      refresh()
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : t("admin.calendar.importFailed"),
+      )
+    } finally {
+      setImporting(false)
+    }
+  }
+
   function meetingPayloadForRecord(
     record: ApiRecord,
     status: string,
@@ -3408,6 +3776,9 @@ function CalendarPage() {
       status,
       organizerNoShow: data.recurrence ? false : data.organizerNoShow === true,
       displayOnScreens: data.displayOnScreens !== false,
+      ...(typeof data.externalUid === "string"
+        ? { externalUid: data.externalUid }
+        : {}),
       ...(typeof data.layoutId === "string" ? { layoutId: data.layoutId } : {}),
       ...(data.recurrence ? { recurrence: data.recurrence } : {}),
       ...(data.recurrence
@@ -3420,21 +3791,34 @@ function CalendarPage() {
     }
   }
 
-  async function toggleOccurrenceCancellation(record: ApiRecord) {
+  async function toggleOccurrenceCancellation(
+    record: ApiRecord,
+    scope?: "occurrence" | "series",
+  ) {
     if (!canWrite || saving) return
     const data = recordData(record)
     const recurring = Boolean(data.recurrence)
     const isCancelled = data.status === "cancelled"
     const nextStatus = isCancelled ? "scheduled" : "cancelled"
+    const seriesStatus = String(data.seriesStatus || "scheduled")
+    const updatesSeries =
+      recurring &&
+      (scope === "series" || (isCancelled && seriesStatus === "cancelled"))
     const name = recordText(
       data.title,
       recordText(record.name, t("admin.calendar.thisEvent")),
     )
-    if (
-      !isCancelled &&
-      !(await confirm(t("admin.calendar.confirmCancelOccurrence", { name })))
-    ) {
+    if (!isCancelled && recurring && !scope) {
+      setCancellationTarget(record)
       return
+    }
+    if (!isCancelled) {
+      const confirmationKey = updatesSeries
+        ? "admin.calendar.confirmCancelSeries"
+        : recurring
+          ? "admin.calendar.confirmCancelOccurrence"
+          : "admin.calendar.confirmCancelEvent"
+      if (!(await confirm(t(confirmationKey, { name })))) return
     }
     const version = Number(record.version)
     if (!record.id || !Number.isSafeInteger(version)) {
@@ -3443,7 +3827,7 @@ function CalendarPage() {
     }
     const overrides = recordList(data.occurrenceOverrides)
     let updatedOverrides = overrides
-    if (recurring) {
+    if (recurring && !updatesSeries) {
       const occurrenceStartsAt = String(data.startsAt || "")
       const current = overrides.find(
         (override) => override.occurrenceStartsAt === occurrenceStartsAt,
@@ -3472,18 +3856,34 @@ function CalendarPage() {
         api,
         meetingPayloadForRecord(
           record,
-          recurring
-            ? String(data.seriesStatus || "scheduled")
-            : nextStatus,
+          updatesSeries
+            ? nextStatus
+            : recurring
+              ? seriesStatus
+              : nextStatus,
           updatedOverrides,
         ),
         String(record.id),
         version,
       )
       setMessage(
-        isCancelled
-          ? t("admin.calendar.occurrenceRestored")
-          : t("admin.calendar.occurrenceCancelled"),
+        updatesSeries
+          ? t(
+              isCancelled
+                ? "admin.calendar.seriesRestored"
+                : "admin.calendar.seriesCancelled",
+            )
+          : isCancelled
+            ? t(
+                recurring
+                  ? "admin.calendar.occurrenceRestored"
+                  : "admin.calendar.eventRestored",
+              )
+            : t(
+                recurring
+                  ? "admin.calendar.occurrenceCancelled"
+                  : "admin.calendar.eventCancelled",
+              ),
       )
       if (selectedOccurrence) clearEventEditor()
       refresh()
@@ -3590,18 +3990,20 @@ function CalendarPage() {
 
   function duplicateEvent(record: ApiRecord) {
     const data = recordData(record)
+    const startInput = dateTimeInputInTimeZone(data.startsAt, calendarTimeZone)
+    const endInput = dateTimeInputInTimeZone(data.endsAt, calendarTimeZone)
     const start = new Date(String(data.startsAt || ""))
     const end = new Date(String(data.endsAt || ""))
     if (
       !Number.isFinite(start.getTime()) ||
       !Number.isFinite(end.getTime()) ||
-      start >= end
+      start >= end ||
+      !startInput ||
+      !endInput
     ) {
       setError(t("admin.calendar.errors.eventTimesInvalid"))
       return
     }
-    start.setDate(start.getDate() + 1)
-    end.setDate(end.getDate() + 1)
     setEditing(null)
     setSelectedOccurrence(null)
     setEditingOccurrenceStart(null)
@@ -3609,8 +4011,8 @@ function CalendarPage() {
     setEventRoomId(String(data.roomId || ""))
     setDisplayOnScreens(data.displayOnScreens !== false)
     setOrganizerNoShow(false)
-    setStartsAt(localDateTimeValue(start.toISOString()))
-    setEndsAt(localDateTimeValue(end.toISOString()))
+    setStartsAt(addDaysToDateTimeInput(startInput, 1))
+    setEndsAt(addDaysToDateTimeInput(endInput, 1))
     resetRecurrence()
     setWizardStep(0)
     setError("")
@@ -3670,13 +4072,23 @@ function CalendarPage() {
 
   function editEvent(record: ApiRecord) {
     if (!canWrite) return
+    if (
+      Boolean(recordData(record).recurrence) &&
+      typeof record.occurrenceId === "string"
+    ) {
+      setEditScopeTarget(record)
+      return
+    }
+    openEventEditor(record, false)
+  }
+
+  function openEventEditor(record: ApiRecord, occurrenceOnly: boolean) {
     const seriesRecord = prepareMeetingEditRecord(record)
     const data = recordData(seriesRecord)
     const selectedData = recordData(record)
-    const occurrenceStart =
-      data.recurrence && typeof record.occurrenceId === "string"
-        ? String(selectedData.startsAt || "")
-        : null
+    const occurrenceStart = occurrenceOnly
+      ? String(record.occurrenceId).slice(String(record.id).length + 1)
+      : null
     const recurrence = objectRecord(data.recurrence)
     const frequency = recurrence.frequency
     setEditing(seriesRecord)
@@ -3690,8 +4102,18 @@ function CalendarPage() {
         ? selectedData.organizerNoShow === true
         : data.organizerNoShow === true,
     )
-    setStartsAt(localDateTimeValue(data.startsAt))
-    setEndsAt(localDateTimeValue(data.endsAt))
+    setStartsAt(
+      dateTimeInputInTimeZone(
+        occurrenceOnly ? selectedData.startsAt : data.startsAt,
+        calendarTimeZone,
+      ),
+    )
+    setEndsAt(
+      dateTimeInputInTimeZone(
+        occurrenceOnly ? selectedData.endsAt : data.endsAt,
+        calendarTimeZone,
+      ),
+    )
     setRepeatFrequency(
       frequency === "daily" ||
         frequency === "weekly" ||
@@ -3703,12 +4125,14 @@ function CalendarPage() {
     setRepeatInterval(String(recurrence.interval || 1))
     setRepeatWeekdays(
       Array.isArray(recurrence.weekdays)
-        ? recurrence.weekdays.filter(
-            (day): day is number =>
-              typeof day === "number" &&
-              Number.isInteger(day) &&
-              day >= 0 &&
-              day <= 6,
+        ? calendarWeekdaysFromRecurrence(
+            recurrence.weekdays.filter(
+              (day): day is number =>
+                typeof day === "number" &&
+                Number.isInteger(day) &&
+                day >= 0 &&
+                day <= 6,
+            ),
           )
         : [],
     )
@@ -3752,7 +4176,9 @@ function CalendarPage() {
     const formatDate = (value: unknown) => {
       if (typeof value !== "string" || !value) return "—"
       const date = new Date(value)
-      return Number.isNaN(date.getTime()) ? value : date.toLocaleString(locale)
+      return Number.isNaN(date.getTime())
+        ? value
+        : date.toLocaleString(locale, { timeZone: calendarTimeZone })
     }
 
     return (
@@ -3837,10 +4263,14 @@ function CalendarPage() {
           })
 
   function eventsForDay(day: Date) {
-    const dayStart = new Date(day)
-    dayStart.setHours(0, 0, 0, 0)
-    const dayEnd = new Date(dayStart)
-    dayEnd.setDate(dayEnd.getDate() + 1)
+    const dayStart = Date.parse(
+      startOfDateInTimeZone(localDateValue(day), calendarTimeZone),
+    )
+    const nextDay = new Date(day)
+    nextDay.setDate(nextDay.getDate() + 1)
+    const dayEnd = Date.parse(
+      startOfDateInTimeZone(localDateValue(nextDay), calendarTimeZone),
+    )
     return records.filter((record) => {
       const data = recordData(record)
       const start = Date.parse(String(data.startsAt || ""))
@@ -3848,8 +4278,8 @@ function CalendarPage() {
       return (
         Number.isFinite(start) &&
         Number.isFinite(end) &&
-        start < dayEnd.getTime() &&
-        end > dayStart.getTime()
+        start < dayEnd &&
+        end > dayStart
       )
     })
   }
@@ -3877,15 +4307,18 @@ function CalendarPage() {
   )
   const selectedOccurrenceData = recordData(selectedOccurrence || {})
   const noShowTimeZone = String(
-    selectedOccurrenceData.timeZone ||
-      Intl.DateTimeFormat().resolvedOptions().timeZone ||
-      "UTC",
+    selectedOccurrenceData.timeZone || calendarTimeZone,
   )
-  const noShowDate = editingOccurrenceStart
+  let noShowDate: Date | null = editingOccurrenceStart
     ? new Date(editingOccurrenceStart)
-    : startsAt
-      ? new Date(startsAt)
-      : null
+    : null
+  if (!noShowDate && startsAt) {
+    try {
+      noShowDate = new Date(dateTimeInputToIso(startsAt, calendarTimeZone))
+    } catch {
+      noShowDate = null
+    }
+  }
   const canMarkNoShow =
     noShowDate !== null &&
     Number.isFinite(noShowDate.getTime()) &&
@@ -3967,37 +4400,75 @@ function CalendarPage() {
         title={t("admin.calendar.title")}
         description={t("admin.calendar.description")}
         action={
-          canWrite ? (
+          <div className="button-row">
             <Button
-              variant="primary"
-              icon={<Plus aria-hidden="true" />}
-              onClick={() => {
-                const now = new Date()
-                const start = new Date(now)
-                start.setMinutes(0, 0, 0)
-                start.setHours(start.getHours() + 1)
-                const end = new Date(start)
-                end.setHours(end.getHours() + 1)
-                setStartsAt(
-                  `${localDateValue(start)}T${String(start.getHours()).padStart(2, "0")}:00`,
-                )
-                setEndsAt(
-                  `${localDateValue(end)}T${String(end.getHours()).padStart(2, "0")}:00`,
-                )
-                setEditing(null)
-                setSelectedOccurrence(null)
-                setEditingOccurrenceStart(null)
-                setTitle("")
-                setEventRoomId("")
-                resetRecurrence()
-                setWizardStep(0)
-                setError("")
-                setCreating(true)
-              }}
+              variant="secondary"
+              icon={<FileText aria-hidden="true" />}
+              onClick={exportCalendar}
             >
-              {t("admin.calendar.createEvent")}
+              {t("admin.calendar.exportIcs")}
             </Button>
-          ) : undefined
+            <IconButton
+              label={t("admin.calendar.notificationSettings")}
+              aria-pressed={notificationEnabled}
+              onClick={() => setNotificationSettingsOpen(true)}
+            >
+              <Bell aria-hidden="true" />
+            </IconButton>
+            {canWrite ? (
+              <>
+                <Button
+                  variant="secondary"
+                  icon={<FileText aria-hidden="true" />}
+                  onClick={() => importInput.current?.click()}
+                >
+                  {t("admin.calendar.importIcs")}
+                </Button>
+                <input
+                  ref={importInput}
+                  type="file"
+                  accept=".ics,text/calendar"
+                  hidden
+                  onChange={(event) => {
+                    setImportFile(event.target.files?.[0] || null)
+                    event.target.value = ""
+                  }}
+                />
+              </>
+            ) : null}
+            {canWrite ? (
+              <Button
+                variant="primary"
+                icon={<Plus aria-hidden="true" />}
+                onClick={() => {
+                  const now = new Date()
+                  const startDate = calendarEventStartDate(
+                    view,
+                    selectedDate,
+                    now,
+                    calendarTimeZone,
+                  )
+                  const start = `${startDate}T${nextWholeHourInput(
+                    now,
+                    calendarTimeZone,
+                  ).slice(11)}`
+                  setStartsAt(start)
+                  setEndsAt(addHoursToDateTimeInput(start, calendarTimeZone, 1))
+                  setEditing(null)
+                  setSelectedOccurrence(null)
+                  setEditingOccurrenceStart(null)
+                  setTitle("")
+                  setEventRoomId("")
+                  resetRecurrence()
+                  setWizardStep(0)
+                  setError("")
+                  setCreating(true)
+                }}
+              >
+                {t("admin.calendar.createEvent")}
+              </Button>
+            ) : null}
+          </div>
         }
       />
       <div data-tour="calendar-view">
@@ -4025,7 +4496,14 @@ function CalendarPage() {
           </Button>
           <Button
             variant="secondary"
-            onClick={() => setSelectedDate(localDateValue(new Date()))}
+            onClick={() =>
+              setSelectedDate(
+                dateTimeInputInTimeZone(
+                  new Date().toISOString(),
+                  calendarTimeZone,
+                ).slice(0, 10),
+              )
+            }
           >
             {t("admin.calendar.today")}
           </Button>
@@ -4067,13 +4545,165 @@ function CalendarPage() {
           {message}
         </Notice>
       ) : null}
+      {notificationSettingsOpen ? (
+        <Modal
+          title={t("admin.calendar.notificationSettings")}
+          onClose={() => setNotificationSettingsOpen(false)}
+        >
+          <div className="stack">
+            <label className="settings-checkbox">
+              <Input
+                type="checkbox"
+                checked={notificationEnabled}
+                onChange={(event) => setNotificationEnabled(event.target.checked)}
+              />
+              <span>{t("admin.calendar.notificationEnable")}</span>
+            </label>
+            <Field label={t("admin.calendar.notificationLeadTime")}>
+              <Select
+                value={String(reminderMinutes)}
+                onChange={(event) =>
+                  setReminderMinutes(Number(event.target.value))
+                }
+              >
+                {[5, 15, 30, 60, 120].map((minutes) => (
+                  <option key={minutes} value={String(minutes)}>
+                    {t("admin.calendar.notificationMinutes", {
+                      count: minutes,
+                    })}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Text className="muted">
+              {t("admin.calendar.notificationHelp")}
+            </Text>
+            <div className="button-row modal__footer">
+              <Button
+                variant="secondary"
+                onClick={() => setNotificationSettingsOpen(false)}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={async () => {
+                  let enabled = notificationEnabled
+                  if (
+                    enabled &&
+                    "Notification" in window &&
+                    Notification.permission === "default"
+                  ) {
+                    enabled =
+                      (await Notification.requestPermission()) === "granted"
+                  }
+                  setNotificationEnabled(enabled)
+                  localStorage.setItem(
+                    "digital-kiosk-calendar-notifications",
+                    enabled ? "enabled" : "disabled",
+                  )
+                  localStorage.setItem(
+                    "digital-kiosk-calendar-reminder-minutes",
+                    String(reminderMinutes),
+                  )
+                  setNotificationSettingsOpen(false)
+                }}
+              >
+                {t("common.save")}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+      {editScopeTarget ? (
+        <Modal
+          title={t("admin.calendar.editScopeTitle")}
+          onClose={() => setEditScopeTarget(null)}
+        >
+          <div className="stack">
+            <Text>{t("admin.calendar.editScopePrompt")}</Text>
+            <div className="button-row modal__footer">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const target = editScopeTarget
+                  setEditScopeTarget(null)
+                  openEventEditor(target, true)
+                }}
+              >
+                {t("admin.calendar.editThisOccurrence")}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const target = editScopeTarget
+                  setEditScopeTarget(null)
+                  openEventEditor(target, false)
+                }}
+              >
+                {t("admin.calendar.editEntireSeries")}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+      {importFile && canWrite ? (
+        <Modal
+          title={t("admin.calendar.importIcs")}
+          onClose={() => {
+            if (!importing) setImportFile(null)
+          }}
+        >
+          <div className="stack">
+            <Text>{t("admin.calendar.importRoomHelp")}</Text>
+            <Field label={t("admin.calendar.room")}>
+              <Select
+                value={importRoomId}
+                onChange={(event) => setImportRoomId(event.target.value)}
+                disabled={importing}
+              >
+                <option value="">{t("admin.calendar.chooseRoom")}</option>
+                {rooms.map((room) => (
+                  <option key={String(room.id)} value={String(room.id)}>
+                    {recordText(room.name)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Text className="muted">{importFile.name}</Text>
+            <Notice tone="neutral" title={t("admin.calendar.importSupported")}>
+              {t("admin.calendar.importSupportedHelp")}
+            </Notice>
+            <div className="button-row modal__footer">
+              <Button
+                variant="secondary"
+                disabled={importing}
+                onClick={() => setImportFile(null)}
+              >
+                {t("admin.cancel")}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!importRoomId || importing}
+                onClick={() => void importCalendar()}
+              >
+                {importing
+                  ? t("admin.calendar.importing")
+                  : t("admin.calendar.importIcs")}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
       {creating && canWrite ? (
         <Modal
           title={
             editing
-              ? recordData(editing).recurrence
-                ? t("admin.calendar.editSeries")
-                : t("admin.calendar.editEvent")
+              ? editingOccurrenceStart
+                ? t("admin.calendar.editOccurrence")
+                : recordData(editing).recurrence
+                  ? t("admin.calendar.editSeries")
+                  : t("admin.calendar.editEvent")
               : t("admin.calendar.createEvent")
           }
           onClose={closeEventWizard}
@@ -4116,6 +4746,7 @@ function CalendarPage() {
                     required
                     maxLength={220}
                     value={title}
+                    disabled={Boolean(editingOccurrenceStart)}
                     onChange={(event) => setTitle(event.target.value)}
                   />
                 </Field>
@@ -4124,6 +4755,7 @@ function CalendarPage() {
                     <Select
                       required
                       value={eventRoomId}
+                      disabled={Boolean(editingOccurrenceStart)}
                       onChange={(event) => setEventRoomId(event.target.value)}
                     >
                       <option value="">{t("admin.calendar.chooseRoom")}</option>
@@ -4146,6 +4778,7 @@ function CalendarPage() {
                   <Input
                     type="checkbox"
                     checked={displayOnScreens}
+                    disabled={Boolean(editingOccurrenceStart)}
                     onChange={(event) =>
                       setDisplayOnScreens(event.target.checked)
                     }
@@ -4162,9 +4795,15 @@ function CalendarPage() {
                 {editing && recordData(editing).recurrence ? (
                   <Notice
                     tone="warning"
-                    title={t("admin.calendar.seriesEditWarning")}
+                    title={
+                      editingOccurrenceStart
+                        ? t("admin.calendar.occurrenceEditWarning")
+                        : t("admin.calendar.seriesEditWarning")
+                    }
                   >
-                    {t("admin.calendar.seriesEditHelp")}
+                    {editingOccurrenceStart
+                      ? t("admin.calendar.occurrenceEditHelp")
+                      : t("admin.calendar.seriesEditHelp")}
                   </Notice>
                 ) : null}
                 <Field label={t("admin.calendar.start")}>
@@ -4173,7 +4812,19 @@ function CalendarPage() {
                     required
                     type="datetime-local"
                     value={startsAt}
-                    onChange={(event) => setStartsAt(event.target.value)}
+                    onChange={(event) => {
+                      const nextStart = event.target.value
+                      setStartsAt(nextStart)
+                      if (!editing) {
+                        setEndsAt(
+                          ensureEndAfterStartInput(
+                            nextStart,
+                            endsAt,
+                            calendarTimeZone,
+                          ),
+                        )
+                      }
+                    }}
                   />
                 </Field>
                 <Field label={t("admin.calendar.end")}>
@@ -4181,16 +4832,28 @@ function CalendarPage() {
                     required
                     type="datetime-local"
                     value={endsAt}
-                    onChange={(event) => setEndsAt(event.target.value)}
+                    onChange={(event) => {
+                      const nextEnd = event.target.value
+                      setEndsAt(
+                        editing
+                          ? nextEnd
+                          : ensureEndAfterStartInput(
+                              startsAt,
+                              nextEnd,
+                              calendarTimeZone,
+                            ),
+                      )
+                    }}
                   />
                 </Field>
                 <Text className="muted">
                   {t("admin.calendar.timeZone")}:{" "}
-                  {Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"}
+                  {calendarTimeZone}
                 </Text>
                 <Field label={t("admin.calendar.repeat")}>
                   <Select
                     value={repeatFrequency}
+                    disabled={Boolean(editingOccurrenceStart)}
                     onChange={(event) => {
                       const frequency = event.target
                         .value as typeof repeatFrequency
@@ -4200,7 +4863,7 @@ function CalendarPage() {
                         repeatWeekdays.length === 0 &&
                         startsAt
                       ) {
-                        setRepeatWeekdays([new Date(startsAt).getDay()])
+                        setRepeatWeekdays([localDateTimeWeekday(startsAt)])
                       }
                     }}
                   >
@@ -4253,6 +4916,7 @@ function CalendarPage() {
                         step={1}
                         required
                         value={repeatInterval}
+                        disabled={Boolean(editingOccurrenceStart)}
                         onChange={(event) =>
                           setRepeatInterval(event.target.value)
                         }
@@ -4266,6 +4930,7 @@ function CalendarPage() {
                               <input
                                 type="checkbox"
                                 checked={repeatWeekdays.includes(index)}
+                                disabled={Boolean(editingOccurrenceStart)}
                                 onChange={(event) =>
                                   setRepeatWeekdays((current) =>
                                     event.target.checked
@@ -4288,6 +4953,7 @@ function CalendarPage() {
                     <Field label={t("admin.calendar.repeatEnds")}>
                       <Select
                         value={repeatEnd}
+                        disabled={Boolean(editingOccurrenceStart)}
                         onChange={(event) =>
                           setRepeatEnd(event.target.value as typeof repeatEnd)
                         }
@@ -4310,6 +4976,7 @@ function CalendarPage() {
                           required
                           min={startsAt.slice(0, 10)}
                           value={repeatUntil}
+                          disabled={Boolean(editingOccurrenceStart)}
                           onChange={(event) =>
                             setRepeatUntil(event.target.value)
                           }
@@ -4324,6 +4991,7 @@ function CalendarPage() {
                           step={1}
                           required
                           value={repeatCount}
+                          disabled={Boolean(editingOccurrenceStart)}
                           onChange={(event) =>
                             setRepeatCount(event.target.value)
                           }
@@ -4377,14 +5045,20 @@ function CalendarPage() {
                     <dt>{t("admin.calendar.start")}</dt>
                     <dd>
                       {startsAt
-                        ? new Date(startsAt).toLocaleString(locale)
+                        ? formatDateTimeInput(
+                            startsAt,
+                            locale,
+                            calendarTimeZone,
+                          )
                         : "—"}
                     </dd>
                   </div>
                   <div>
                     <dt>{t("admin.calendar.end")}</dt>
                     <dd>
-                      {endsAt ? new Date(endsAt).toLocaleString(locale) : "—"}
+                      {endsAt
+                        ? formatDateTimeInput(endsAt, locale, calendarTimeZone)
+                        : "—"}
                     </dd>
                   </div>
                   {repeatFrequency !== "none" ? (
@@ -4418,6 +5092,90 @@ function CalendarPage() {
                     </div>
                   ) : null}
                 </dl>
+                {repeatFrequency !== "none" ? (
+                  <Card title={t("admin.calendar.recurrencePreviewTitle")}>
+                    {recurrencePreviewError ? (
+                      <Notice
+                        tone="danger"
+                        title={t("admin.calendar.recurrencePreviewFailed")}
+                      >
+                        {recurrencePreviewError}
+                      </Notice>
+                    ) : recurrencePreview.length ? (
+                      <ol className="calendar-recurrence-preview">
+                        {recurrencePreview.slice(0, 5).map((record) => {
+                          const data = recordData(record)
+                          return (
+                            <li key={String(record.occurrenceId || record.id)}>
+                              {new Date(String(data.startsAt)).toLocaleString(
+                                locale,
+                                {
+                                  timeZone: calendarTimeZone,
+                                  dateStyle: "medium",
+                                  timeStyle: "short",
+                                },
+                              )}
+                            </li>
+                          )
+                        })}
+                      </ol>
+                    ) : (
+                      <Text className="muted">
+                        {t("admin.calendar.recurrencePreviewLoading")}
+                      </Text>
+                    )}
+                  </Card>
+                ) : null}
+                {roomConflicts.length ? (
+                  <Card title={t("admin.calendar.roomConflictsTitle")}>
+                    <Notice
+                      tone="warning"
+                      title={t("admin.calendar.roomConflictsWarning")}
+                    >
+                      {roomConflicts.slice(0, 5).map((conflict, index) => (
+                        <div key={`${String(conflict.id)}-${index}`}>
+                          {String(conflict.title)} ·{" "}
+                          {new Date(String(conflict.startsAt)).toLocaleString(
+                            locale,
+                            {
+                              timeZone: calendarTimeZone,
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            },
+                          )}
+                        </div>
+                      ))}
+                      {roomConflicts.length > 5
+                        ? t("admin.calendar.moreConflicts", {
+                            count: roomConflicts.length - 5,
+                          })
+                        : ""}
+                    </Notice>
+                    <div className="button-row">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => {
+                          setWizardStep(1)
+                          setRoomConflicts([])
+                          setIgnoreRoomConflicts(false)
+                        }}
+                      >
+                        {t("admin.calendar.resolveConflicts")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => {
+                          setIgnoreRoomConflicts(true)
+                          setRoomConflicts([])
+                        }}
+                      >
+                        {t("admin.calendar.continueDespiteConflicts")}
+                      </Button>
+                    </div>
+                  </Card>
+                ) : null}
               </>
             )}
             {error ? (
@@ -4506,6 +5264,77 @@ function CalendarPage() {
           </form>
         </Modal>
       ) : null}
+      {cancellationTarget ? (
+        <Modal
+          title={t("admin.calendar.cancelScopeTitle")}
+          onClose={() => setCancellationTarget(null)}
+        >
+          <Text>{t("admin.calendar.cancelScopePrompt")}</Text>
+          <div className="button-row">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const target = cancellationTarget
+                setCancellationTarget(null)
+                void toggleOccurrenceCancellation(target, "occurrence")
+              }}
+            >
+              {t("admin.calendar.cancelThisOccurrence")}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const target = cancellationTarget
+                setCancellationTarget(null)
+                void toggleOccurrenceCancellation(target, "series")
+              }}
+            >
+              {t("admin.calendar.cancelEntireSeries")}
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
+      {view === "list" ? (
+        <div className="calendar-list-filters">
+          <Field label={t("admin.calendar.filterFromDate")}>
+            <Input
+              type="date"
+              value={listFrom}
+              max={listTo || undefined}
+              onChange={(event) => setListFrom(event.target.value)}
+            />
+          </Field>
+          <Field label={t("admin.calendar.filterToDate")}>
+            <Input
+              type="date"
+              value={listTo}
+              min={listFrom || undefined}
+              onChange={(event) => setListTo(event.target.value)}
+            />
+          </Field>
+          <Field label={t("admin.calendar.sortByName")}>
+            <Select
+              value={listSort}
+              onChange={(event) =>
+                setListSort(event.target.value as typeof listSort)
+              }
+            >
+              <option value="asc">
+                {t("admin.calendar.sortNameAscending")}
+              </option>
+              <option value="desc">
+                {t("admin.calendar.sortNameDescending")}
+              </option>
+            </Select>
+          </Field>
+        </div>
+      ) : null}
+      {view === "list" && listDateRangeIncomplete ? (
+        <Text className="muted">{t("admin.calendar.filterDateHint")}</Text>
+      ) : null}
+      {view === "list" && listDateRangeInvalid ? (
+        <Notice tone="danger" title={t("admin.calendar.filterDateInvalid")} />
+      ) : null}
       {loading ? (
         <EmptyState
           title={t("admin.calendar.loading")}
@@ -4522,9 +5351,9 @@ function CalendarPage() {
             <span>{t("admin.calendar.end")}</span>
             <span>{t("admin.calendar.status")}</span>
           </div>
-          {records.length ? (
+          {sortedRecords.length ? (
             <div className="data-rows">
-              {records.map((record) => {
+              {sortedRecords.map((record) => {
                 const data = recordData(record)
                 const start = new Date(String(data.startsAt))
                 const end = new Date(String(data.endsAt))
@@ -4540,17 +5369,21 @@ function CalendarPage() {
                     <span>
                       {recordText(room?.name, recordText(data.roomId))}
                     </span>
-                    <span>{start.toLocaleDateString(locale)}</span>
+                    <span>
+                      {start.toLocaleDateString(locale, { timeZone: calendarTimeZone })}
+                    </span>
                     <span>
                       {start.toLocaleTimeString(locale, {
                         hour: "2-digit",
                         minute: "2-digit",
+                        timeZone: calendarTimeZone,
                       })}
                     </span>
                     <span>
                       {end.toLocaleTimeString(locale, {
                         hour: "2-digit",
                         minute: "2-digit",
+                        timeZone: calendarTimeZone,
                       })}
                     </span>
                     <Badge
@@ -4591,8 +5424,12 @@ function CalendarPage() {
             const weekStart = weekDays[0]
             const weekEvents = records.flatMap((record) => {
               const data = recordData(record)
-              const start = new Date(String(data.startsAt || ""))
-              const end = new Date(String(data.endsAt || ""))
+              const start = new Date(
+                dateTimeInputInTimeZone(data.startsAt, calendarTimeZone),
+              )
+              const end = new Date(
+                dateTimeInputInTimeZone(data.endsAt, calendarTimeZone),
+              )
               if (
                 !Number.isFinite(start.getTime()) ||
                 !Number.isFinite(end.getTime())
@@ -4684,8 +5521,12 @@ function CalendarPage() {
                   String(data.roomId || "") === String(room.id || ""),
               )
               .flatMap(({ record, data }) => {
-                const start = Date.parse(String(data.startsAt || ""))
-                const end = Date.parse(String(data.endsAt || ""))
+                const start = Date.parse(
+                  dateTimeInputInTimeZone(data.startsAt, calendarTimeZone),
+                )
+                const end = Date.parse(
+                  dateTimeInputInTimeZone(data.endsAt, calendarTimeZone),
+                )
                 return Number.isFinite(start) && Number.isFinite(end)
                   ? [
                       {
@@ -4793,11 +5634,13 @@ function CalendarPage() {
                         {start.toLocaleTimeString(locale, {
                           hour: "2-digit",
                           minute: "2-digit",
+                          timeZone: calendarTimeZone,
                         })}
                         –
                         {end.toLocaleTimeString(locale, {
                           hour: "2-digit",
                           minute: "2-digit",
+                          timeZone: calendarTimeZone,
                         })}
                       </Text>
                       <Text as="span" className="calendar-event__room">

@@ -245,6 +245,184 @@ export async function registerSchedulingRoutes(app: FastifyInstance) {
   })
 
   app.post(
+    "/api/meetings/preview",
+    { preHandler: meetingsWrite },
+    async (request) => {
+      const input = meetingSchema.parse(request.body)
+      const record = {
+        id: input.id || randomUUID(),
+        name: input.title,
+        data: {
+          ...input,
+          status: input.status || "scheduled",
+        },
+      }
+      const from = Date.parse(input.startsAt)
+      const to = new Date(from + 5 * 366 * 24 * 60 * 60 * 1000).toISOString()
+      return {
+        records: expandMeetingOccurrences(record, {
+          from: input.startsAt,
+          to,
+        }).slice(0, 10),
+      }
+    },
+  )
+
+  app.post(
+    "/api/meetings/conflicts",
+    { preHandler: meetingsWrite },
+    async (request) => {
+      const input = meetingSchema.parse(request.body)
+      if (input.status === "cancelled") return { records: [] }
+      const instanceId = requireActiveInstance(request)
+      const from = input.startsAt
+      const to = new Date(
+        Date.parse(from) + 366 * 24 * 60 * 60 * 1000,
+      ).toISOString()
+      const candidate = {
+        id: input.id || "meeting-candidate",
+        name: input.title,
+        data: {
+          ...input,
+          status: input.status || "scheduled",
+        },
+      }
+      const proposed = expandMeetingOccurrences(candidate, { from, to })
+      const meetings = await records.findBy({ kind: "meeting", instanceId })
+      const existing = meetings
+        .filter(
+          (meeting) =>
+            meeting.data.roomId === input.roomId &&
+            meeting.id !== input.id &&
+            meeting.data.status !== "cancelled",
+        )
+        .flatMap((meeting) => expandMeetingOccurrences(meeting, { from, to }))
+      const conflicts = proposed.flatMap((next) =>
+        existing
+          .filter(
+            (current) =>
+              Date.parse(String(next.data.startsAt)) <
+                Date.parse(String(current.data.endsAt)) &&
+              Date.parse(String(next.data.endsAt)) >
+                Date.parse(String(current.data.startsAt)),
+          )
+          .map((current) => ({
+            id: current.id,
+            occurrenceId: current.occurrenceId || current.id,
+            title: String(current.data.title || current.name),
+            startsAt: String(current.data.startsAt),
+            endsAt: String(current.data.endsAt),
+            proposedTitle: String(next.data.title || next.name),
+            proposedStartsAt: String(next.data.startsAt),
+            proposedEndsAt: String(next.data.endsAt),
+          })),
+      )
+      conflicts.sort(
+        (left, right) =>
+          Date.parse(left.startsAt) - Date.parse(right.startsAt),
+      )
+      return { records: conflicts.slice(0, 50) }
+    },
+  )
+
+  app.post(
+    "/api/meetings/import",
+    { preHandler: meetingsWrite },
+    async (request, reply) => {
+      const input = z
+        .object({
+          meetings: z.array(meetingSchema).min(1).max(250),
+        })
+        .parse(request.body)
+      const instanceId = requireActiveInstance(request)
+      const imported = await app.db.transaction(async (manager) => {
+        const repository = manager.getRepository(ResourceRecord)
+        const existing = await repository.findBy({
+          kind: "meeting",
+          instanceId,
+        })
+        const externalUids = new Set(
+          existing
+            .map((record) => record.data.externalUid)
+            .filter((value): value is string => typeof value === "string"),
+        )
+        const toCreate = []
+        let duplicates = 0
+        for (const meeting of input.meetings) {
+          if (!meeting.externalUid) {
+            throw new AppError(
+              400,
+              "MEETING_IMPORT_UID_REQUIRED",
+              "Chaque événement importé doit avoir un identifiant iCalendar.",
+            )
+          }
+          if (
+            !(await repository.exist({
+              where: {
+                id: meeting.roomId,
+                kind: "room",
+                instanceId,
+              },
+            }))
+          ) {
+            throw new AppError(
+              400,
+              "ROOM_INVALID",
+              "La salle sélectionnée n’existe pas.",
+            )
+          }
+          if (externalUids.has(meeting.externalUid)) {
+            duplicates += 1
+            continue
+          }
+          externalUids.add(meeting.externalUid)
+          const now = new Date()
+          toCreate.push({
+            id: randomUUID(),
+            instanceId,
+            kind: "meeting",
+            name: meeting.title,
+            data: {
+              title: meeting.title,
+              roomId: meeting.roomId,
+              startsAt: meeting.startsAt,
+              endsAt: meeting.endsAt,
+              timeZone: meeting.timeZone,
+              status: meeting.status || "scheduled",
+              organizerNoShow: false,
+              displayOnScreens: meeting.displayOnScreens ?? true,
+              externalUid: meeting.externalUid,
+              ...(meeting.recurrence
+                ? { recurrence: meeting.recurrence }
+                : {}),
+              ...(meeting.occurrenceOverrides
+                ? { occurrenceOverrides: meeting.occurrenceOverrides }
+                : {}),
+            },
+            version: 1,
+            createdAt: now,
+            updatedAt: now,
+          })
+        }
+        if (toCreate.length) await repository.save(toCreate)
+        return { imported: toCreate.length, duplicates }
+      })
+      if (imported.imported) {
+        app.realtime.publish(instanceId, "calendar")
+        await audit(
+          request,
+          "import",
+          "meeting",
+          null,
+          "success",
+          imported,
+        )
+      }
+      return reply.code(200).send(imported)
+    },
+  )
+
+  app.post(
     "/api/meetings",
     { preHandler: meetingsWrite },
     async (request, reply) => {
@@ -348,6 +526,12 @@ export async function registerSchedulingRoutes(app: FastifyInstance) {
         displayOnScreens:
           input.displayOnScreens ?? existing?.data.displayOnScreens !== false,
         ...(input.layoutId ? { layoutId: input.layoutId } : {}),
+        ...(input.externalUid || typeof existing?.data.externalUid === "string"
+          ? {
+              externalUid:
+                input.externalUid || String(existing?.data.externalUid),
+            }
+          : {}),
         ...(input.recurrence ? { recurrence: input.recurrence } : {}),
         ...(input.recurrence
           ? {

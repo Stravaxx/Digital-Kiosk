@@ -3,6 +3,7 @@ import {
   DefaultWelcomeScreen,
   effectiveDisplayTheme,
   isCalendarOnlyLayout,
+  isLowVisionLayout,
   isMediaOnlyLayout,
   LayoutRenderer,
   NewsRegion,
@@ -39,10 +40,20 @@ export function PlayerContent({
   const hasLayout = layout !== null && layout !== undefined
   const mediaOnly = isMediaOnlyLayout(layout)
   const calendarOnly = isCalendarOnlyLayout(layout)
+  const activeAnnouncements = selectActiveAnnouncements(announcements, now)
+  const activeNews =
+    hasLayout && !mediaOnly && !calendarOnly ? selectActiveNews(news) : []
+  const lowVision = displaySettings.lowVision || isLowVisionLayout(layout)
 
   return (
     <main
-      className={`player player--layout${!hasLayout ? " is-default-welcome" : ""}${mediaOnly ? " is-media-only" : ""}${calendarOnly ? " is-calendar-only" : ""}`}
+      className={`player player--layout${
+        !hasLayout ? " is-default-welcome" : ""
+      }${mediaOnly ? " is-media-only" : ""}${
+        calendarOnly ? " is-calendar-only" : ""
+      }${activeAnnouncements.length ? " has-announcements" : ""}${
+        activeNews.length ? " has-news" : ""
+      }${lowVision ? " is-low-vision" : ""}`}
       data-layout-composition={
         mediaOnly ? "media-only" : calendarOnly ? "calendar-only" : undefined
       }
@@ -68,13 +79,11 @@ export function PlayerContent({
         />
       )}
       <AnnouncementRegion
-        announcements={selectActiveAnnouncements(announcements, now)}
+        announcements={activeAnnouncements}
         locale={locale}
         t={t}
       />
-      {hasLayout && !mediaOnly && !calendarOnly ? (
-        <NewsRegion news={selectActiveNews(news)} t={t} />
-      ) : null}
+      <NewsRegion news={activeNews} t={t} />
     </main>
   )
 }

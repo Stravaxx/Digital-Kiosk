@@ -42,6 +42,33 @@ function assertPackagedServerDependencies(bundlePath) {
     `Packaged server manifest not found at ${manifestPath}.`,
   )
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"))
+  const dependencies = Object.keys(manifest.dependencies || {}).sort()
+  assert.deepEqual(
+    dependencies,
+    [
+      "@fastify/cookie",
+      "@fastify/helmet",
+      "@fastify/multipart",
+      "@fastify/rate-limit",
+      "@fastify/static",
+      "@fastify/websocket",
+      "argon2",
+      "better-sqlite3",
+      "bonjour-service",
+      "fastify",
+      "file-type",
+      "markdown-it",
+      "mysql2",
+      "nodemailer",
+      "openid-client",
+      "pdfkit",
+      "pg",
+      "sanitize-html",
+      "typeorm",
+      "zod",
+    ].sort(),
+    "Packaged server must contain only runtime server dependencies.",
+  )
   const missingDependencies = Object.keys(manifest.dependencies || {}).filter(
     (dependency) =>
       !fs.existsSync(

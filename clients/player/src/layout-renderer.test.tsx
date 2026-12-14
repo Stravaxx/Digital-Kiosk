@@ -544,6 +544,57 @@ describe("player layout renderer", () => {
     expect(html).toContain("Veuillez quitter le bâtiment.")
   })
 
+  it("keeps every announcement in the reserved, scrollable row", () => {
+    const html = renderToStaticMarkup(
+      createElement(AnnouncementRegion, {
+        announcements: ["urgent", "high", "normal", "normal"].map(
+          (priority, index) => ({
+            id: `notice-${index}`,
+            title: `Notice ${index}`,
+            message: `Message ${index}`,
+            priority: priority as "urgent" | "high" | "normal",
+            startsAt: "2026-10-17T09:00:00.000Z",
+            endsAt: "2026-10-17T11:00:00.000Z",
+          }),
+        ),
+        locale: "en-US",
+        t: (key) => translate("en-US", key),
+      }),
+    )
+    const dockStyles = playerCss.match(
+      /\.player-announcements\s*\{([^}]*)\}/,
+    )?.[1]
+
+    expect(html).toContain("Message 3")
+    expect(dockStyles).toContain("position: relative")
+    expect(dockStyles).toContain("overflow: auto")
+    expect(dockStyles).not.toContain("position: absolute")
+    expect(playerCss).toContain(".player--layout.has-announcements {")
+    expect(playerCss).toContain(".player--layout.has-announcements.has-news {")
+    expect(playerCss).toContain(".player--layout.is-calendar-only {")
+    expect(playerCss).toContain(".player--layout.is-media-only {")
+  })
+
+  it("styles announcement cards for display themes and enlarges them for low vision", () => {
+    expect(playerCss).toContain(
+      '.player--layout[data-display-theme="light"] .player-announcements',
+    )
+    expect(playerCss).toContain(
+      '.player--layout[data-display-theme="institutional"] .player-announcements',
+    )
+    expect(playerCss).toContain(
+      '.player--layout[data-display-theme="high-contrast"] .player-announcements',
+    )
+    expect(playerCss).toContain(
+      ".player--layout.is-low-vision .player-announcement h2",
+    )
+    expect(playerCss).toContain("font-size: clamp(24px, 2.2vw, 40px)")
+    expect(playerCss).toContain("font-size: clamp(20px, 1.7vw, 32px)")
+    expect(playerCss).toContain(
+      ".player--layout.is-default-welcome.has-announcements .player-default-welcome",
+    )
+  })
+
   it("normalizes per-screen theme and low-vision settings with safe defaults", () => {
     expect(
       normalizeScreenDisplaySettings({

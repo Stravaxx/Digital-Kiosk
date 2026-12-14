@@ -1892,13 +1892,78 @@ describe("Digital Kiosk API v2", () => {
             item.data.status ?? "scheduled",
         ),
     ).toEqual(["scheduled", "cancelled", "scheduled"])
+    const seriesPayload = {
+      id: created.json().record.id as string,
+      title: "Point hebdomadaire",
+      roomId,
+      startsAt: "2026-06-01T07:00:00.000Z",
+      endsAt: "2026-06-01T08:00:00.000Z",
+      timeZone: "UTC",
+      recurrence: { frequency: "weekly", interval: 1, count: 3 },
+      occurrenceOverrides: [
+        {
+          occurrenceStartsAt: "2026-06-08T07:00:00.000Z",
+          status: "cancelled",
+        },
+      ],
+    }
+    const seriesCancelled = await app.inject({
+      method: "POST",
+      url: "/api/meetings",
+      headers,
+      payload: {
+        ...seriesPayload,
+        expectedVersion: occurrenceUpdate.json().record.version,
+        status: "cancelled",
+      },
+    })
+    expect(seriesCancelled.statusCode).toBe(200)
+    const cancelledSeriesOccurrences = await app.inject({
+      method: "GET",
+      url:
+        `/api/meetings?roomId=${roomId}&from=2026-06-01T00%3A00%3A00.000Z` +
+        "&to=2026-07-01T00%3A00%3A00.000Z",
+      headers: { cookie: headers.cookie },
+    })
+    expect(cancelledSeriesOccurrences.statusCode).toBe(200)
+    expect(
+      cancelledSeriesOccurrences
+        .json()
+        .records.map((item: { data: { status?: string } }) => item.data.status),
+    ).toEqual(["cancelled", "cancelled", "cancelled"])
+
+    const seriesRestored = await app.inject({
+      method: "POST",
+      url: "/api/meetings",
+      headers,
+      payload: {
+        ...seriesPayload,
+        expectedVersion: seriesCancelled.json().record.version,
+        status: "scheduled",
+      },
+    })
+    expect(seriesRestored.statusCode).toBe(200)
+    const restoredSeriesOccurrences = await app.inject({
+      method: "GET",
+      url:
+        `/api/meetings?roomId=${roomId}&from=2026-06-01T00%3A00%3A00.000Z` +
+        "&to=2026-07-01T00%3A00%3A00.000Z",
+      headers: { cookie: headers.cookie },
+    })
+    expect(restoredSeriesOccurrences.statusCode).toBe(200)
+    expect(
+      restoredSeriesOccurrences
+        .json()
+        .records.map((item: { data: { status?: string } }) => item.data.status),
+    ).toEqual(["scheduled", "cancelled", "scheduled"])
+
     const removed = await app.inject({
       method: "DELETE",
       url: `/api/meetings/${created.json().record.id}`,
       headers,
     })
     expect(removed.statusCode).toBe(200)
-    expect(publishCalendar).toHaveBeenCalledTimes(3)
+    expect(publishCalendar).toHaveBeenCalledTimes(5)
 
     const tomorrow = new Date()
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1)
@@ -1942,6 +2007,105 @@ describe("Digital Kiosk API v2", () => {
     })
     expect(futureNoShow.statusCode).toBe(400)
     expect(futureNoShow.json().error.code).toBe("NO_SHOW_NOT_TODAY")
+  })
+
+  it("previews recurrence, detects room conflicts and imports iCalendar batches idempotently", async () => {
+    const credentials = {
+      username: "calendar-integrations-admin",
+      displayName: "Administrateur calendrier",
+      password: "A-secure-test-password-2026",
+    }
+    await app.inject({
+      method: "POST",
+      url: "/api/auth/bootstrap",
+      payload: credentials,
+    })
+    const login = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: {
+        username: credentials.username,
+        password: credentials.password,
+      },
+    })
+    const headers = {
+      cookie: cookieFrom(login),
+      "x-csrf-token": login.json().csrfToken as string,
+    }
+    const room = await app.inject({
+      method: "POST",
+      url: "/api/rooms",
+      headers,
+      payload: { name: "Salle intégrations", number: "INT-01" },
+    })
+    const roomId = room.json().record.id as string
+    const existing = await app.inject({
+      method: "POST",
+      url: "/api/meetings",
+      headers,
+      payload: {
+        title: "Réunion déjà prévue",
+        roomId,
+        startsAt: "2026-12-15T09:00:00.000Z",
+        endsAt: "2026-12-15T10:00:00.000Z",
+        timeZone: "UTC",
+      },
+    })
+    expect(existing.statusCode).toBe(201)
+
+    const candidate = {
+      title: "Nouvelle réunion",
+      roomId,
+      startsAt: "2026-12-15T09:30:00.000Z",
+      endsAt: "2026-12-15T10:30:00.000Z",
+      timeZone: "UTC",
+      recurrence: { frequency: "weekly", interval: 1, count: 2 },
+    }
+    const preview = await app.inject({
+      method: "POST",
+      url: "/api/meetings/preview",
+      headers,
+      payload: candidate,
+    })
+    expect(preview.statusCode).toBe(200)
+    expect(preview.json().records).toHaveLength(2)
+
+    const conflicts = await app.inject({
+      method: "POST",
+      url: "/api/meetings/conflicts",
+      headers,
+      payload: candidate,
+    })
+    expect(conflicts.statusCode).toBe(200)
+    expect(conflicts.json().records).toHaveLength(1)
+    expect(conflicts.json().records[0]).toMatchObject({
+      id: existing.json().record.id,
+      title: "Réunion déjà prévue",
+    })
+
+    const importedEvent = {
+      title: "Événement importé",
+      roomId,
+      startsAt: "2026-12-20T09:00:00.000Z",
+      endsAt: "2026-12-20T10:00:00.000Z",
+      timeZone: "UTC",
+      externalUid: "external-calendar-event-42",
+    }
+    const imported = await app.inject({
+      method: "POST",
+      url: "/api/meetings/import",
+      headers,
+      payload: { meetings: [importedEvent, importedEvent] },
+    })
+    expect(imported.statusCode).toBe(200)
+    expect(imported.json()).toEqual({ imported: 1, duplicates: 1 })
+    const duplicateImport = await app.inject({
+      method: "POST",
+      url: "/api/meetings/import",
+      headers,
+      payload: { meetings: [importedEvent] },
+    })
+    expect(duplicateImport.json()).toEqual({ imported: 0, duplicates: 1 })
   })
 
   it("uses expected versions to prevent meeting updates from overwriting newer edits", async () => {

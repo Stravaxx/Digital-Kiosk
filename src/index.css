@@ -2296,6 +2296,13 @@ h3 {
   text-transform: capitalize;
 }
 
+.calendar-list-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+  gap: 16px;
+  max-width: 900px;
+}
+
 .calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -4135,6 +4142,10 @@ h3 {
   }
 
   .calendar-navigation {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .calendar-list-filters {
     grid-template-columns: minmax(0, 1fr);
   }
 

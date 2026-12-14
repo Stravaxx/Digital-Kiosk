@@ -13,8 +13,14 @@ import {
   uploadPlayerLog,
   isPlayerPairingRequired,
   createPlayerRealtimeTicket,
+  type PlayerRuntime,
 } from "./player-api"
 import { clearMediaAssetCache } from "./media-cache"
+import {
+  clearPlayerRuntimeSnapshot,
+  loadPlayerRuntimeSnapshot,
+  savePlayerRuntimeSnapshot,
+} from "./runtime-cache"
 import {
   contentReplacementLayout,
   effectiveDisplayTheme,
@@ -151,45 +157,8 @@ function AppContent() {
     setLoadState("loading")
     try {
       const result = networkDisplay ? await displayRuntime() : await runtime()
-      const contentReplacement = result.bootstrap.contentReplacement
-      const layout =
-        contentReplacementLayout(contentReplacement, locale) ??
-        result.bootstrap.layout ??
-        null
-      setPayload({
-        context: {
-          ...result.context,
-          screen: result.bootstrap.screen,
-          offline: result.offline,
-        },
-        layout,
-        layoutRevision:
-          typeof result.bootstrap.layoutRevision === "string"
-            ? result.bootstrap.layoutRevision
-            : null,
-        calendarRevision:
-          typeof result.context.calendarRevision === "string"
-            ? result.context.calendarRevision
-            : null,
-        offline: result.offline,
-        playback: normalizeBroadcastSettings(result.bootstrap.broadcast),
-        displaySettings: normalizeScreenDisplaySettings(
-          result.bootstrap.screen,
-        ),
-        contentPublishedAt:
-          typeof contentReplacement === "object" &&
-          contentReplacement !== null &&
-          "publishedAt" in contentReplacement &&
-          typeof contentReplacement.publishedAt === "string"
-            ? contentReplacement.publishedAt
-            : null,
-        announcements: Array.isArray(result.bootstrap.announcements)
-          ? result.bootstrap.announcements
-          : [],
-        news: Array.isArray(result.bootstrap.news)
-          ? result.bootstrap.news
-          : [],
-      })
+      if (!networkDisplay) savePlayerRuntimeSnapshot(result)
+      applyRuntime(result)
       startupRetryCount.current = 0
       if (startupRetryTimer.current !== null) {
         window.clearTimeout(startupRetryTimer.current)
@@ -218,23 +187,87 @@ function AppContent() {
       }
       if (isPlayerPairingRequired(error)) {
         logPlayer("info", "player.pairing", "Pairing requis pour ce Player.")
+        clearPlayerRuntimeSnapshot()
         setPayload(null)
         setLoadState("pairing")
         await startPairing()
         return false
-      } else {
-        logPlayer(
-          "error",
-          "player.startup",
-          "Chargement du Player impossible.",
-          error,
-        )
-        setPairError(pairingErrorMessageKey(error))
-        setLoadState("error")
-        scheduleStartupRetry(() => void loadPlayer(), error)
-        return false
       }
+      const failureStatus =
+        typeof error === "object" &&
+        error !== null &&
+        "status" in error &&
+        typeof error.status === "number"
+          ? error.status
+          : undefined
+      if (failureStatus === undefined || failureStatus >= 500) {
+        const cached = loadPlayerRuntimeSnapshot()
+        if (cached) {
+          logPlayer(
+            "warning",
+            "player.playback",
+            "Serveur indisponible : restauration de la dernière configuration locale.",
+            error,
+          )
+          applyRuntime(cached)
+          setLoadState("ready")
+          scheduleStartupRetry(() => void loadPlayer(), error)
+          return false
+        }
+      }
+      logPlayer(
+        "error",
+        "player.startup",
+        "Chargement du Player impossible.",
+        error,
+      )
+      setPairError(pairingErrorMessageKey(error))
+      setLoadState("error")
+      scheduleStartupRetry(() => void loadPlayer(), error)
+      return false
     }
+  }
+
+  function applyRuntime(result: PlayerRuntime) {
+    const contentReplacement = result.bootstrap.contentReplacement
+    const layout =
+      contentReplacementLayout(contentReplacement, locale) ??
+      result.bootstrap.layout ??
+      null
+    setPayload({
+      context: {
+        ...result.context,
+        screen: result.bootstrap.screen,
+        offline: result.offline,
+      },
+      layout,
+      layoutRevision:
+        typeof result.bootstrap.layoutRevision === "string"
+          ? result.bootstrap.layoutRevision
+          : null,
+      calendarRevision:
+        typeof result.context.calendarRevision === "string"
+          ? result.context.calendarRevision
+          : null,
+      offline: result.offline,
+      playback: normalizeBroadcastSettings(result.bootstrap.broadcast),
+      displaySettings: normalizeScreenDisplaySettings(
+        result.bootstrap.screen,
+      ),
+      contentPublishedAt:
+        typeof contentReplacement === "object" &&
+        contentReplacement !== null &&
+        "publishedAt" in contentReplacement &&
+        typeof contentReplacement.publishedAt === "string"
+          ? contentReplacement.publishedAt
+          : null,
+      announcements: Array.isArray(result.bootstrap.announcements)
+        ? result.bootstrap.announcements
+        : [],
+      news: Array.isArray(result.bootstrap.news)
+        ? result.bootstrap.news
+        : [],
+    })
   }
 
   useEffect(() => {

@@ -185,4 +185,82 @@ describe("meeting recurrence", () => {
     ])
     expect(occurrences[0].data).not.toHaveProperty("occurrenceStartsAt")
   })
+
+  it("moves one occurrence without changing its series or its identity", () => {
+    const base = meeting(
+      "2026-06-01T07:00:00.000Z",
+      "2026-06-01T08:00:00.000Z",
+      { frequency: "weekly", interval: 1, count: 3 },
+      "UTC",
+    )
+    const record = {
+      ...base,
+      data: {
+        ...base.data,
+        occurrenceOverrides: [
+          {
+            occurrenceStartsAt: "2026-06-08T07:00:00.000Z",
+            startsAt: "2026-06-09T10:00:00.000Z",
+            endsAt: "2026-06-09T11:30:00.000Z",
+          },
+        ],
+      },
+    }
+
+    const movedIntoPeriod = expandMeetingOccurrences(record, {
+      from: "2026-06-09T09:00:00.000Z",
+      to: "2026-06-09T12:00:00.000Z",
+    })
+    expect(movedIntoPeriod).toHaveLength(1)
+    expect(movedIntoPeriod[0]).toMatchObject({
+      occurrenceId: `${record.id}@2026-06-08T07:00:00.000Z`,
+      data: {
+        startsAt: "2026-06-09T10:00:00.000Z",
+        endsAt: "2026-06-09T11:30:00.000Z",
+      },
+    })
+
+    const series = expandMeetingOccurrences(record, {
+      from: "2026-06-08T06:00:00.000Z",
+      to: "2026-06-08T09:00:00.000Z",
+    })
+    expect(series).toHaveLength(0)
+    expect(record.data.startsAt).toBe("2026-06-01T07:00:00.000Z")
+  })
+
+  it("keeps all occurrences cancelled when a recurring series is cancelled", () => {
+    const base = meeting(
+      "2026-06-01T07:00:00.000Z",
+      "2026-06-01T08:00:00.000Z",
+      { frequency: "weekly", interval: 1, count: 2 },
+      "UTC",
+    )
+    const record = {
+      ...base,
+      data: {
+        ...base.data,
+        status: "cancelled",
+        occurrenceOverrides: [
+          {
+            occurrenceStartsAt: "2026-06-08T07:00:00.000Z",
+            status: "scheduled",
+          },
+        ],
+      },
+    }
+
+    const range = {
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-15T00:00:00.000Z",
+    }
+    expect(
+      expandMeetingOccurrences(record, range).map(({ data }) => data.status),
+    ).toEqual(["cancelled", "cancelled"])
+    expect(
+      expandMeetingOccurrences(
+        { ...record, data: { ...record.data, status: "scheduled" } },
+        range,
+      ).map(({ data }) => data.status),
+    ).toEqual(["scheduled", "scheduled"])
+  })
 })
