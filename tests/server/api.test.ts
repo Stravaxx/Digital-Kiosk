@@ -7129,6 +7129,27 @@ describe("Digital Kiosk API v2", () => {
       })
     expect((await loadScreens()).statusCode).toBe(200)
 
+    const remoteStatusUrl = "/api/mobile/connect/remote/status"
+    const remoteStatus = await app.inject({
+      method: "GET",
+      url: remoteStatusUrl,
+      headers: mobileSignatureHeaders(
+        publicKey.privateKey,
+        credentialId,
+        "GET",
+        remoteStatusUrl,
+        Buffer.alloc(0),
+      ),
+    })
+    expect(remoteStatus.statusCode).toBe(200)
+    expect(remoteStatus.json()).toMatchObject({
+      transport: "private-overlay",
+      browserAccess: false,
+      signatureRequired: true,
+      cookieSessions: false,
+      allowedAddressRanges: ["100.64.0.0/10"],
+    })
+
     const rotateUrl = "/api/mobile/connect/rotate"
     const rotate = await app.inject({
       method: "POST",
@@ -7162,7 +7183,7 @@ describe("Digital Kiosk API v2", () => {
     expect((await loadScreens()).statusCode).toBe(401)
   })
 
-  it("supports a header-only mobile poll, scoped WebView session and credential revocation", async () => {
+  it("supports a header-only mobile poll, blocks browser sessions and revokes credentials", async () => {
     const username = "mobile-approval-admin"
     const password = "MobileApprovalPass2026!"
     await app.inject({
@@ -7525,28 +7546,8 @@ describe("Digital Kiosk API v2", () => {
       url: "/api/mobile/connect/web-session",
       headers: { authorization: `Bearer ${accessToken}` },
     })
-    expect(webSession.statusCode).toBe(302)
-    expect(webSession.headers.location).toBe("/")
-    const cookieHeader = String(webSession.headers["set-cookie"])
-    expect(cookieHeader).toContain("dk_mobile_session=")
-    expect(cookieHeader).toContain("HttpOnly")
-    expect(cookieHeader).toContain("SameSite=Strict")
-    expect(cookieHeader).toContain("Path=/api")
-
-    const webViewSession = await app.inject({
-      method: "GET",
-      url: "/api/auth/session",
-      headers: { cookie: cookieFrom(webSession) },
-    })
-    expect(webViewSession.statusCode).toBe(200)
-    expect(webViewSession.json().user.role).toBe("mobile-manager")
-    const webViewCsrf = await app.inject({
-      method: "GET",
-      url: "/api/auth/csrf",
-      headers: { cookie: cookieFrom(webSession) },
-    })
-    expect(webViewCsrf.statusCode).toBe(200)
-    expect(webViewCsrf.json()).toEqual({ csrfToken: "" })
+    expect(webSession.statusCode).toBe(410)
+    expect(webSession.json().error.code).toBe("MOBILE_WEB_SESSION_DISABLED")
 
     const revoked = await app.inject({
       method: "DELETE",

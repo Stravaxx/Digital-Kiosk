@@ -113,6 +113,43 @@ accordées par l’instance. Toutes les requêtes vers l’API du gestionnaire
 nécessitent HTTPS ; configurer TLS ou un reverse proxy HTTPS avant de connecter
 l’application.
 
+### Accès distant sécurisé hors réseau local
+
+Pour utiliser le gestionnaire depuis Internet sans ouvrir le routeur ni publier
+une adresse publique du serveur, l’architecture recommandée est un réseau
+overlay privé basé sur Tailscale ou Headscale :
+
+* le serveur Digital Kiosk rejoint le tailnet et reçoit une adresse CGNAT
+  `100.64.0.0/10` ;
+* le téléphone rejoint le même tailnet via la fonctionnalité VPN native de
+  Tailscale ou via un profil WireGuard géré par le gestionnaire ;
+* aucune règle NAT, port WAN ou nom DNS public n’est obligatoire ;
+* l’application mobile joint directement `http://<adresse-tailnet>:4173` ou
+  une origine HTTPS configurée sur le tailnet ;
+* les appels HTTP privés sont encore chiffrés par le tunnel overlay ;
+* aucune authentification via mot de passe, cookie ou navigateur n’est
+  nécessaire pour le gestionnaire distant ;
+* seuls les appels Ed25519 signés avec un credential mobile approuvé sont
+  acceptés.
+
+Le serveur doit imposer une ACL permettant uniquement au téléphone d’accéder
+au port API Digital Kiosk. Le réseau LAN reste hors route : aucun trafic
+subnet routing vers les imprimantes, webcams, NAS ou autres services ne doit
+être activé. Headscale peut remplacer le service de coordination Tailscale
+avec une infrastructure propre à l’organisation.
+
+Sécurité exigée :
+
+* approbation humaine de chaque appareil depuis le panel ;
+* `MOBILE_SIGNATURE_REQUIRED` pour tout profil distant ;
+* expiration courte des credentials distants, renouvellement automatique ;
+* révocation immédiate depuis **Sessions mobiles** ;
+* aucune session cookie administrateur créée par le Gestionnaire ;
+* aucune ouverture de navigateur pour administrer les ressources ;
+* télémétrie de dernière connexion et journal d’audit des décisions ;
+* mise à jour automatique du logiciel VPN et verrouillage biométrique de
+  l’application mobile.
+
 ## Architecture
 
 * Code Flutter : `clients/flutter-manager/lib/`.

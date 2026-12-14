@@ -4,14 +4,14 @@
 
 Toutes les évolutions notables de ce projet sont documentées dans ce fichier.
 
-## v2.0.5 - En cours d’intégration
+## v2.0.0-beta - 2026-12-14
 
-**Résumé de la version :** Digital Kiosk 2.0.5 modernise le runtime serveur,
+**Résumé de la version :** Digital Kiosk 2.0.0 beta complète modernise le runtime serveur,
 le panneau d’administration et les applications Player/Manager. Cette version
 apporte une base Fastify/TypeORM, des clients multiplateformes, un appairage
-renforcé et une chaîne de distribution vérifiée. La publication reste bloquée
-tant que les validations de release et les essais de plateforme requis ne sont
-pas terminés.
+renforcé, un accès administrateur distant conçu pour les tailnets privés,
+les calendriers récurrents, les notifications locales et une chaîne de
+distribution multiplateforme vérifiée.
 
 Les validations ouvertes et leurs preuves attendues sont suivies dans la
 [feuille de route V2](specs/001-V2-roadmap/tasks.md).
@@ -58,16 +58,29 @@ Les validations ouvertes et leurs preuves attendues sont suivies dans la
 - Layouts utilisables dès leur sauvegarde, affectation réservée aux paramètres des écrans et aperçu des layouts sauvegardés dans l’administration.
 - Annonces activées selon leur programmation dès l’enregistrement, avec modification, retrait/réactivation et diffusion urgente sans étape de publication.
 - Diagnostic d’écran rendu plus lisible avec l’état de connexion et la dernière synchronisation.
+- Fin des sessions navigateur créées depuis une credential mobile historique : `/api/mobile/connect/web-session` retourne désormais `410` et les profils distants restent confinés au Gestionnaire.
+- Réduction des credentials mobiles Ed25519 à 7 jours avec renouvellement signé et révocation visible depuis le panel.
+- Renforcement du modèle de menaces avec le scénario `TM-11` pour les appareils mobiles distants et les sessions navigateur.
+- Accès distant hors réseau local basé sur Tailscale/Headscale : IP Tailnet privée, aucune redirection de port, aucune redirection WAN et aucun nom DNS public obligatoire.
+- Gestionnaire mobile distant limité aux credentials Ed25519 approuvés, avec scopes et instances restreints.
+- Endpoint mobile `/api/mobile/connect/remote/status` indiquant explicitement le transport privé, l’absence de session navigateur et l’exigence de signature.
+- Aperçu des prochaines occurrences récurrentes avant enregistrement, modification/déplacement d’une seule occurrence et détection des conflits de salles.
+- Import/export iCalendar `.ics`, récurrence RRULE, exclusions EXDATE et identifiant externe stable.
+- Notifications navigateur locales pour rappels, modifications et annulations d’événements.
+- Snapshot hors ligne du runtime Player avec rétention configurable et purge automatique lors d’un nouveau pairing ou d’une révocation.
 
 ### Suppressions
 
 - Autorisations d'installation et métadonnées résiduelles Prisma du manifeste racine, le runtime actif utilisant TypeORM.
 - Commandes historiques qui faisaient référence à l'ancien périmètre Prisma et ne décrivaient pas les migrations V2.
 - Dépendance du build Capacitor à un jeu d'icônes iOS préexistant : les icônes natives sont maintenant générées depuis le branding du Player.
+- Suppression du pont de session navigateur permettant à une credential mobile historique de devenir une session admin Web.
 
 ### Validations et limites
 
-- Typecheck et build Admin/API réussis ; Vitest : 32 fichiers, 246 tests réussis. Tests Node Electron/Player : 44 réussis.
+- Typecheck, build Admin/API et validation i18n réussis ; Vitest complet : 68 fichiers, 440 tests réussis. Tests Node Electron/Player : 74 réussis.
+- Réglages mobiles distants testés côté API : credential Ed25519 obligatoire, sessions navigateur interdites, scopes limités et expiration courte.
+- Empaquetage macOS Admin vérifié sur un `.app` réel : les 20 dépendances serveur sont présentes dans `app-bundle/node_modules` et le smoke packagé réussi.
 - Build Player Web/Node et démarrage du serveur natif vérifiés ; `/api/readiness` confirme base et stockage disponibles.
 - Flutter : analyse sans erreur, 30 tests réussis ; builds iOS/iPadOS simulateur et appareil réussis sans signature.
 - Player Capacitor : builds iOS/iPadOS simulateur et appareil réussis sans signature ; builds Android debug et release non signé réussis.

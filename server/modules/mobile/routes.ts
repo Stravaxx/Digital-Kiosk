@@ -39,7 +39,8 @@ const mobileExchangeSchema = z.object({
   exchangeToken: z.string().min(32).optional(),
 })
 
-const mobileCredentialLifetimeMs = 30 * 24 * 60 * 60 * 1000
+const signedMobileCredentialLifetimeMs = 7 * 24 * 60 * 60 * 1000
+const legacyMobileCredentialLifetimeMs = 30 * 24 * 60 * 60 * 1000
 
 const mobileManagerScopes = [
   "dashboard:read",
@@ -373,7 +374,12 @@ export async function registerMobileRoutes(app: FastifyInstance) {
           ownerId: deviceId,
           tokenHash: hashOpaque(rawToken, app.config.tokenPepper),
           scopes,
-          expiresAt: new Date(now.getTime() + mobileCredentialLifetimeMs),
+          expiresAt: new Date(
+            now.getTime() +
+              (signedConnection
+                ? signedMobileCredentialLifetimeMs
+                : legacyMobileCredentialLifetimeMs),
+          ),
           revokedAt: null,
           createdAt: now,
           lastUsedAt: null,
@@ -456,7 +462,12 @@ export async function registerMobileRoutes(app: FastifyInstance) {
           ownerId: current.ownerId,
           tokenHash: hashOpaque(replacementToken, app.config.tokenPepper),
           scopes: current.scopes,
-          expiresAt: new Date(now.getTime() + mobileCredentialLifetimeMs),
+          expiresAt: new Date(
+            now.getTime() +
+              (auth.authMethod === "signature"
+                ? signedMobileCredentialLifetimeMs
+                : legacyMobileCredentialLifetimeMs),
+          ),
           revokedAt: null,
           createdAt: now,
           lastUsedAt: now,
@@ -794,44 +805,40 @@ export async function registerMobileRoutes(app: FastifyInstance) {
   app.get(
     "/api/mobile/connect/web-session",
     { config: { rateLimit: { max: 10, timeWindow: "15 minutes" } } },
-    async (request, reply) => {
-      if (request.apiKeyAuth?.ownerType !== "mobile-manager") {
-        throw new AppError(
-          401,
-          "MOBILE_CREDENTIAL_REQUIRED",
-          "Credential mobile requis.",
-        )
-      }
-      const authorization = request.headers.authorization
-      if (!authorization?.startsWith("Bearer ")) {
-        throw new AppError(
-          401,
-          "MOBILE_CREDENTIAL_REQUIRED",
-          "Credential mobile requis.",
-        )
-      }
-      const rawSession = randomToken()
-      const now = new Date()
-      const expiresAt = new Date(now.getTime() + 15 * 60_000)
-      await app.db.getRepository(Session).save({
-        idHash: hashOpaque(rawSession, app.config.sessionSecret),
-        username: `mobile-manager:${request.apiKeyAuth.credentialId}`,
-        csrfHash: hashOpaque(randomToken(), app.config.csrfSecret),
-        expiresAt,
-        lastSeenAt: now,
-        createdAt: now,
-        activeInstanceId: request.apiKeyAuth.instanceId,
-      })
-      reply.setCookie("dk_mobile_session", rawSession, {
-        httpOnly: true,
-        sameSite: "strict",
-        secure: app.config.cookieSecure,
-        path: "/api",
-        maxAge: 15 * 60,
-      })
-      return reply.redirect("/")
+    async () => {
+      throw new AppError(
+        410,
+        "MOBILE_WEB_SESSION_DISABLED",
+        "Les sessions navigateur ne sont pas disponibles pour le gestionnaire mobile.",
+      )
     },
   )
+
+  app.get("/api/mobile/connect/remote/status", async (request) => {
+    if (request.apiKeyAuth?.ownerType !== "mobile-manager") {
+      throw new AppError(
+        401,
+        "MOBILE_CREDENTIAL_REQUIRED",
+        "Credential mobile requis.",
+      )
+    }
+    if (request.apiKeyAuth.authMethod !== "signature") {
+      throw new AppError(
+        403,
+        "MOBILE_SIGNATURE_REQUIRED",
+        "L’accès distant mobile exige une credential Ed25519.",
+      )
+    }
+    return {
+      transport: "private-overlay",
+      browserAccess: false,
+      signatureRequired: true,
+      cookieSessions: false,
+      allowedAddressRanges: ["100.64.0.0/10"],
+      credentialScopes: request.apiKeyAuth.scopes,
+      instanceId: request.apiKeyAuth.instanceId,
+    }
+  })
 
   app.post("/api/mobile/connect/revoke", async (request) => {
     const auth = request.apiKeyAuth

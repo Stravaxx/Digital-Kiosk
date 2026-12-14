@@ -38,6 +38,7 @@ Navigateur/API, renderer/processus principal Electron, processus local/API, Play
 | TM-08 | Un appelant tente de réutiliser le jeton Electron de supervision pour écrire ou changer d’instance | Données de supervision et opérations | Jeton gardé dans le main process, URL loopback, chemins fixes en lecture et scope d’instance par défaut | Tests Electron/API de portée réussis selon la suite enregistrée dans le dépôt |
 | TM-09 | Une dépendance vulnérable est exploitée dans la chaîne de build/package | Intégrité du package et disponibilité du build | Lockfiles et audits automatisés au seuil HIGH | Avis modéré `sprintf-js` toujours présent dans la chaîne `electron-builder` ; risque non résolu |
 | TM-10 | Une erreur de release, migration ou interruption corrompt les données | Disponibilité et intégrité | Migrations, backup/restore et readiness existent | Builds et readiness locale vérifiés ; restauration, rollback et déploiement réel non testés |
+| TM-11 | Un appareil mobile distant devient compromis ou tente d’utiliser une session navigateur | Contrôle administratif hors réseau | Enrôlement approuvé, preuve Ed25519, scopes limités, révocation, expiration courte et interdiction des sessions cookies | Endpoint `/api/mobile/connect/remote/status`, test de refus Bearer et revue du modèle de menaces ajoutés |
 
 ## Référentiels et portée
 
