@@ -124,7 +124,7 @@ async function prepare() {
       { flag: "wx" },
     )
     runNpm([
-      "prune",
+      "install",
       "--prefix",
       stagingRoot,
       "--omit=dev",
@@ -133,6 +133,7 @@ async function prepare() {
       "--no-fund",
       "--ignore-scripts",
       "--legacy-peer-deps",
+      "--package-lock=false",
     ])
     const missingDependencies = serverDependencies.filter(
       (dependency) =>
