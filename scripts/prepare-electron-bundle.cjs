@@ -135,6 +135,10 @@ async function prepare() {
       "--legacy-peer-deps",
       "--package-lock=false",
     ])
+    fs.writeFileSync(
+      path.join(stagingRoot, "package.json"),
+      `${JSON.stringify(serverPackageManifest, null, 2)}\n`,
+    )
     const missingDependencies = serverDependencies.filter(
       (dependency) =>
         !fs.existsSync(
