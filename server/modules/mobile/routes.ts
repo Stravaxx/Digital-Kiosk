@@ -39,8 +39,8 @@ const mobileExchangeSchema = z.object({
   exchangeToken: z.string().min(32).optional(),
 })
 
-const signedMobileCredentialLifetimeMs = 7 * 24 * 60 * 60 * 1000
-const legacyMobileCredentialLifetimeMs = 30 * 24 * 60 * 60 * 1000
+const signedMobileCredentialLifetimeMs = 24 * 60 * 60 * 1000
+const legacyMobileCredentialLifetimeMs = 24 * 60 * 60 * 1000
 
 const mobileManagerScopes = [
   "dashboard:read",
@@ -58,18 +58,6 @@ const mobileManagerScopes = [
   "playlists:write",
   "layouts:read",
   "layouts:write",
-] as const
-
-const legacyMobileManagerScopes = [
-  "dashboard:read",
-  "screens:read",
-  "screens:write",
-  "rooms:read",
-  "meetings:read",
-  "alerts:read",
-  "assets:read",
-  "playlists:read",
-  "layouts:read",
 ] as const
 
 export async function registerMobileRoutes(app: FastifyInstance) {
@@ -166,10 +154,10 @@ export async function registerMobileRoutes(app: FastifyInstance) {
       ...(state === "approved"
         ? !signedConnection
           ? {
-            exchangeToken: hashOpaque(
-              `${record.id}.${pollToken as string}.exchange`,
-              app.config.tokenPepper,
-            ),
+              exchangeToken: hashOpaque(
+                `${record.id}.${pollToken as string}.exchange`,
+                app.config.tokenPepper,
+              ),
             }
           : {}
         : {}),
@@ -202,7 +190,7 @@ export async function registerMobileRoutes(app: FastifyInstance) {
             ? record.data.requestedScopes.filter(
                 (scope): scope is string => typeof scope === "string",
               )
-            : [...legacyMobileManagerScopes],
+            : [],
         })),
       }
     },
@@ -326,7 +314,7 @@ export async function registerMobileRoutes(app: FastifyInstance) {
           ? record.data.requestedScopes.filter(
               (scope): scope is string => typeof scope === "string",
             )
-          : [...legacyMobileManagerScopes]
+          : []
         const deviceId = String(record.data.deviceId)
         const previousCredentials = await manager
           .getRepository(ApiCredential)

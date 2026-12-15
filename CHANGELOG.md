@@ -59,7 +59,7 @@ Les validations ouvertes et leurs preuves attendues sont suivies dans la
 - Annonces activées selon leur programmation dès l’enregistrement, avec modification, retrait/réactivation et diffusion urgente sans étape de publication.
 - Diagnostic d’écran rendu plus lisible avec l’état de connexion et la dernière synchronisation.
 - Fin des sessions navigateur créées depuis une credential mobile historique : `/api/mobile/connect/web-session` retourne désormais `410` et les profils distants restent confinés au Gestionnaire.
-- Réduction des credentials mobiles Ed25519 à 7 jours avec renouvellement signé et révocation visible depuis le panel.
+- Réduction maximale des credentials mobiles à 24 heures, maintien temporaire du Bearer pour les anciens Gestionnaires compatibles, révocation immédiate depuis le panel et sessions navigateur strictement interdites.
 - Renforcement du modèle de menaces avec le scénario `TM-11` pour les appareils mobiles distants et les sessions navigateur.
 - Accès distant hors réseau local basé sur Tailscale/Headscale : IP Tailnet privée, aucune redirection de port, aucune redirection WAN et aucun nom DNS public obligatoire.
 - Gestionnaire mobile distant limité aux credentials Ed25519 approuvés, avec scopes et instances restreints.

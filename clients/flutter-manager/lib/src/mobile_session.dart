@@ -222,6 +222,9 @@ class MobileSession extends ChangeNotifier {
     if (_accessToken != null && _pendingRequestId != null) {
       await _clearPendingRequest();
     }
+    if (_accessToken != null && _pendingRequestId != null) {
+      await _clearPendingRequest();
+    }
     if (_pendingRequestId != null && _serverUrl != null) {
       _approvalUri = _approvalUrl(_serverUrl!, _pendingRequestId!);
     }

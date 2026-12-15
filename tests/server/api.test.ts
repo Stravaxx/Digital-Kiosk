@@ -5423,16 +5423,35 @@ describe("Digital Kiosk API v2", () => {
     })
     const cookie = cookieFrom(login)
     const csrfToken = login.json().csrfToken as string
-    const init = async (deviceId: string) =>
-      app.inject({
+    const signingKey = generateKeyPairSync("ed25519")
+    const publicKey = signingKey.publicKey
+      .export({ format: "der", type: "spki" })
+      .subarray(-32)
+      .toString("base64url")
+    const init = async (deviceId: string) => {
+      const url = "/api/mobile/connect/init"
+      const body = Buffer.from(JSON.stringify({
+        deviceId,
+        deviceName: "Compagnon de test",
+        platform: "test",
+        publicKey,
+      }))
+      return app.inject({
         method: "POST",
-        url: "/api/mobile/connect/init",
-        payload: {
-          deviceId,
-          deviceName: "Compagnon de test",
-          platform: "test",
+        url,
+        headers: {
+          "content-type": "application/json",
+          ...mobileSignatureHeaders(
+            signingKey.privateKey,
+            `init:${deviceId}`,
+            "POST",
+            url,
+            body,
+          ),
         },
+        payload: body,
       })
+    }
     const decide = (requestId: string, approved: boolean) =>
       app.inject({
         method: "POST",
@@ -5440,26 +5459,39 @@ describe("Digital Kiosk API v2", () => {
         headers: { cookie, "x-csrf-token": csrfToken },
         payload: { requestId, approved },
       })
-    const poll = (requestId: string, pollToken: string) =>
-      app.inject({
+    const poll = (requestId: string) => {
+      const url = `/api/mobile/connect/status?requestId=${requestId}`
+      return app.inject({
         method: "GET",
-        url: `/api/mobile/connect/status?requestId=${requestId}`,
-        headers: { "x-mobile-poll-token": pollToken },
-      })
-    const attemptExchange = (
-      requestId: string,
-      pollToken: string,
-      exchangeToken = "not-an-exchange-token-1234567890",
-    ) =>
-      app.inject({
-        method: "POST",
-        url: "/api/mobile/connect/exchange",
-        payload: {
+        url,
+        headers: mobileSignatureHeaders(
+          signingKey.privateKey,
           requestId,
-          pollToken,
-          exchangeToken,
-        },
+          "GET",
+          url,
+          Buffer.alloc(0),
+        ),
       })
+    }
+    const attemptExchange = (requestId: string) => {
+      const url = "/api/mobile/connect/exchange"
+      const body = Buffer.from(JSON.stringify({ requestId }))
+      return app.inject({
+        method: "POST",
+        url,
+        headers: {
+          "content-type": "application/json",
+          ...mobileSignatureHeaders(
+            signingKey.privateKey,
+            requestId,
+            "POST",
+            url,
+            body,
+          ),
+        },
+        payload: body,
+      })
+    }
 
     const refusedInit = await init("mobile-device-refused-0001")
     expect(refusedInit.statusCode).toBe(201)
@@ -5470,17 +5502,11 @@ describe("Digital Kiosk API v2", () => {
     const refusal = await decide(refusedRequest.requestId, false)
     expect(refusal.statusCode).toBe(200)
     expect(refusal.json().state).toBe("refused")
-    const refusedStatus = await poll(
-      refusedRequest.requestId,
-      refusedRequest.pollToken,
-    )
+    const refusedStatus = await poll(refusedRequest.requestId)
     expect(refusedStatus.statusCode).toBe(200)
     expect(refusedStatus.json()).toMatchObject({ state: "refused" })
     expect(refusedStatus.json()).not.toHaveProperty("exchangeToken")
-    const refusedExchange = await attemptExchange(
-      refusedRequest.requestId,
-      refusedRequest.pollToken,
-    )
+    const refusedExchange = await attemptExchange(refusedRequest.requestId)
     expect(refusedExchange.statusCode).toBe(409)
     expect(refusedExchange.json().error.code).toBe(
       "MOBILE_REQUEST_NOT_APPROVED",
@@ -5499,20 +5525,14 @@ describe("Digital Kiosk API v2", () => {
     record.data.expiresAt = new Date(Date.now() - 1).toISOString()
     await app.db.getRepository(ResourceRecord).save(record)
 
-    const expiredStatus = await poll(
-      expiredRequest.requestId,
-      expiredRequest.pollToken,
-    )
+    const expiredStatus = await poll(expiredRequest.requestId)
     expect(expiredStatus.statusCode).toBe(200)
     expect(expiredStatus.json()).toMatchObject({ state: "expired" })
     expect(expiredStatus.json()).not.toHaveProperty("exchangeToken")
     const expiredApproval = await decide(expiredRequest.requestId, true)
     expect(expiredApproval.statusCode).toBe(409)
     expect(expiredApproval.json().error.code).toBe("MOBILE_REQUEST_NOT_PENDING")
-    const expiredExchange = await attemptExchange(
-      expiredRequest.requestId,
-      expiredRequest.pollToken,
-    )
+    const expiredExchange = await attemptExchange(expiredRequest.requestId)
     expect(expiredExchange.statusCode).toBe(409)
     expect(expiredExchange.json().error.code).toBe(
       "MOBILE_REQUEST_NOT_APPROVED",
@@ -5526,12 +5546,8 @@ describe("Digital Kiosk API v2", () => {
     }
     const approval = await decide(approvedRequest.requestId, true)
     expect(approval.statusCode).toBe(200)
-    const approvedStatus = await poll(
-      approvedRequest.requestId,
-      approvedRequest.pollToken,
-    )
+    const approvedStatus = await poll(approvedRequest.requestId)
     expect(approvedStatus.statusCode).toBe(200)
-    const approvedExchangeToken = approvedStatus.json().exchangeToken as string
     const approvedRecord = await app.db
       .getRepository(ResourceRecord)
       .findOneBy({ id: approvedRequest.requestId, kind: "mobile-connect" })
@@ -5541,11 +5557,7 @@ describe("Digital Kiosk API v2", () => {
     approvedRecord.data.expiresAt = new Date(Date.now() - 1).toISOString()
     await app.db.getRepository(ResourceRecord).save(approvedRecord)
 
-    const staleExchange = await attemptExchange(
-      approvedRequest.requestId,
-      approvedRequest.pollToken,
-      approvedExchangeToken,
-    )
+    const staleExchange = await attemptExchange(approvedRequest.requestId)
     expect(staleExchange.statusCode).toBe(409)
     expect(staleExchange.json().error.code).toBe("MOBILE_REQUEST_EXPIRED")
     const expiredApprovalRecord = await app.db
@@ -7183,7 +7195,7 @@ describe("Digital Kiosk API v2", () => {
     expect((await loadScreens()).statusCode).toBe(401)
   })
 
-  it("supports a header-only mobile poll, blocks browser sessions and revokes credentials", async () => {
+  it("supports signed mobile pairing, blocks browser sessions and revokes credentials", async () => {
     const username = "mobile-approval-admin"
     const password = "MobileApprovalPass2026!"
     await app.inject({
@@ -7198,24 +7210,38 @@ describe("Digital Kiosk API v2", () => {
     })
     const adminCookie = cookieFrom(login)
     const adminCsrfToken = login.json().csrfToken as string
-
+    const signingKey = generateKeyPairSync("ed25519")
+    const publicKey = signingKey.publicKey
+      .export({ format: "der", type: "spki" })
+      .subarray(-32)
+      .toString("base64url")
+    const initUrl = "/api/mobile/connect/init"
+    const initBody = Buffer.from(JSON.stringify({
+      deviceId: "flutter-manager-test-device-001",
+      deviceName: "Companion de test",
+      platform: "test",
+      publicKey,
+      clientVersion: "2.0.0",
+      osVersion: "Android 15",
+      requestIp: "192.0.2.1",
+    }))
     const init = await app.inject({
       method: "POST",
-      url: "/api/mobile/connect/init",
-      payload: {
-        deviceId: "flutter-manager-test-device-001",
-        deviceName: "Companion de test",
-        platform: "test",
-        clientVersion: "2.0.0",
-        osVersion: "Android 15",
-        requestIp: "192.0.2.1",
+      url: initUrl,
+      headers: {
+        "content-type": "application/json",
+        ...mobileSignatureHeaders(
+          signingKey.privateKey,
+          "init:flutter-manager-test-device-001",
+          "POST",
+          initUrl,
+          initBody,
+        ),
       },
+      payload: initBody,
     })
     expect(init.statusCode).toBe(201)
-    const { requestId, pollToken } = init.json() as {
-      requestId: string
-      pollToken: string
-    }
+    const { requestId } = init.json() as { requestId: string }
     const approvalLink = await app.inject({
       method: "GET",
       url: `/mobile/connect/approve?requestId=${requestId}`,
@@ -7224,7 +7250,7 @@ describe("Digital Kiosk API v2", () => {
     expect(approvalLink.headers.location).toBe(
       `/mobile/connect/enroll?requestId=${requestId}`,
     )
-    expect(approvalLink.body).not.toContain(pollToken)
+    expect(approvalLink.body).not.toContain(requestId)
 
     const unauthenticatedRequests = await app.inject({
       method: "GET",
@@ -7286,17 +7312,33 @@ describe("Digital Kiosk API v2", () => {
     const status = await app.inject({
       method: "GET",
       url: statusUrl,
-      headers: { "x-mobile-poll-token": pollToken },
+      headers: mobileSignatureHeaders(
+        signingKey.privateKey,
+        requestId,
+        "GET",
+        statusUrl,
+        Buffer.alloc(0),
+      ),
     })
     expect(status.statusCode).toBe(200)
     expect(status.json().state).toBe("approved")
-    const exchangeToken = status.json().exchangeToken as string
-    expect(statusUrl).not.toContain(pollToken)
 
+    const exchangeUrl = "/api/mobile/connect/exchange"
+    const exchangeBody = Buffer.from(JSON.stringify({ requestId }))
     const exchange = await app.inject({
       method: "POST",
-      url: "/api/mobile/connect/exchange",
-      payload: { requestId, pollToken, exchangeToken },
+      url: exchangeUrl,
+      headers: {
+        "content-type": "application/json",
+        ...mobileSignatureHeaders(
+          signingKey.privateKey,
+          requestId,
+          "POST",
+          exchangeUrl,
+          exchangeBody,
+        ),
+      },
+      payload: exchangeBody,
     })
     expect(exchange.statusCode).toBe(201)
     expect(exchange.json()).toMatchObject({
@@ -7305,7 +7347,7 @@ describe("Digital Kiosk API v2", () => {
       instanceName: expect.any(String),
     })
     const originalInstanceId = exchange.json().instanceId as string
-    let accessToken = exchange.json().accessToken as string
+    let credentialId = exchange.json().credentialId as string
     expect(exchange.json().scopes).toEqual(
       connectionRequests.json().records[0].scopes,
     )
@@ -7328,11 +7370,28 @@ describe("Digital Kiosk API v2", () => {
       .getRepository(ApiCredential)
       .findOneByOrFail({ id: originalCredentialId })
     expect(originalCredential.expiresAt!.getTime()).toBeGreaterThan(
-      Date.now() + 29 * 24 * 60 * 60 * 1000,
+      Date.now() + 23 * 60 * 60 * 1000,
     )
 
-    const mobileAuthorization = {
-      authorization: `Bearer ${accessToken}`,
+    const mobileSignedHeaders = (
+      method: string,
+      url: string,
+      payload?: unknown,
+    ) => {
+      const body =
+        payload === undefined
+          ? Buffer.alloc(0)
+          : Buffer.from(JSON.stringify(payload))
+      return {
+        ...(payload === undefined ? {} : { "content-type": "application/json" }),
+        ...mobileSignatureHeaders(
+          signingKey.privateKey,
+          credentialId,
+          method,
+          url,
+          body,
+        ),
+      }
     }
     const createSecondInstance = await app.inject({
       method: "POST",
@@ -7356,7 +7415,7 @@ describe("Digital Kiosk API v2", () => {
     const mobileInstances = await app.inject({
       method: "GET",
       url: "/api/mobile/connect/instances",
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders("GET", "/api/mobile/connect/instances"),
     })
     expect(mobileInstances.statusCode).toBe(200)
     expect(
@@ -7371,14 +7430,20 @@ describe("Digital Kiosk API v2", () => {
     const unauthorizedSwitch = await app.inject({
       method: "POST",
       url: "/api/mobile/connect/instances/00000000-0000-4000-8000-000000000000/activate",
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders(
+        "POST",
+        "/api/mobile/connect/instances/00000000-0000-4000-8000-000000000000/activate",
+      ),
     })
     expect(unauthorizedSwitch.statusCode).toBe(403)
 
     const mobileSwitch = await app.inject({
       method: "POST",
       url: `/api/mobile/connect/instances/${secondInstanceId}/activate`,
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders(
+        "POST",
+        `/api/mobile/connect/instances/${secondInstanceId}/activate`,
+      ),
     })
     expect(mobileSwitch.statusCode).toBe(200)
     expect(mobileSwitch.json()).toMatchObject({
@@ -7394,26 +7459,37 @@ describe("Digital Kiosk API v2", () => {
     const switchedRooms = await app.inject({
       method: "GET",
       url: "/api/rooms",
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders("GET", "/api/rooms"),
     })
     expect(switchedRooms.statusCode).toBe(200)
     const lowPermissionWrite = await app.inject({
       method: "POST",
       url: "/api/rooms",
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders(
+        "POST",
+        "/api/rooms",
+        { name: "Salle refusée au profil viewer", number: "M-02" },
+      ),
       payload: { name: "Salle refusée au profil viewer", number: "M-02" },
     })
     expect(lowPermissionWrite.statusCode).toBe(403)
     const switchBack = await app.inject({
       method: "POST",
       url: `/api/mobile/connect/instances/${originalInstanceId}/activate`,
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders(
+        "POST",
+        `/api/mobile/connect/instances/${originalInstanceId}/activate`,
+      ),
     })
     expect(switchBack.statusCode).toBe(200)
     const restoredPermissionWrite = await app.inject({
       method: "POST",
       url: "/api/rooms",
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders(
+        "POST",
+        "/api/rooms",
+        { name: "Salle restaurée au profil admin", number: "M-03" },
+      ),
       payload: { name: "Salle restaurée au profil admin", number: "M-03" },
     })
     expect(restoredPermissionWrite.statusCode).toBe(201)
@@ -7421,33 +7497,38 @@ describe("Digital Kiosk API v2", () => {
     const mobileRooms = await app.inject({
       method: "GET",
       url: "/api/rooms",
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders("GET", "/api/rooms"),
     })
     expect(mobileRooms.statusCode).toBe(200)
     const mobileRoomCreated = await app.inject({
       method: "POST",
       url: "/api/rooms",
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders(
+        "POST",
+        "/api/rooms",
+        { name: "Salle mobile", number: "M-01" },
+      ),
       payload: { name: "Salle mobile", number: "M-01" },
     })
     expect(mobileRoomCreated.statusCode).toBe(201)
     const deniedApiKeys = await app.inject({
       method: "GET",
       url: "/api/auth/api-keys",
-      headers: mobileAuthorization,
+      headers: mobileSignedHeaders("GET", "/api/auth/api-keys"),
     })
     expect(deniedApiKeys.statusCode).toBe(403)
 
     const mobileSession = await app.inject({
       method: "GET",
       url: "/api/auth/session",
-      headers: { authorization: `Bearer ${accessToken}` },
+      headers: mobileSignedHeaders("GET", "/api/auth/session"),
     })
     expect(mobileSession.statusCode).toBe(200)
     expect(mobileSession.json().user.role).toBe("mobile-manager")
     expect(mobileSession.json().user.permissions).toContain("screens:write")
 
-    const { publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
+    const rsaPair = generateKeyPairSync("rsa", { modulusLength: 2048 })
+    const rsaPublicKey = rsaPair.publicKey
     const otherPendingTickets = Array.from({ length: 100 }, (_, index) => {
       const now = new Date()
       return {
@@ -7456,7 +7537,7 @@ describe("Digital Kiosk API v2", () => {
         deviceId: `other-player-${index}`,
         deviceName: `Other player ${index}`,
         platform: "test",
-        publicKey: publicKey.export({ type: "spki", format: "pem" }).toString(),
+        publicKey: rsaPublicKey.export({ type: "spki", format: "pem" }).toString(),
         pinHash: hashOpaque(
           `other-pin-${index}`,
           "test-token-pepper-with-at-least-32-characters",
@@ -7483,7 +7564,7 @@ describe("Digital Kiosk API v2", () => {
         deviceId: "flutter-manager-player-lookup-01",
         deviceName: "Player accueil",
         platform: "test",
-        publicKey: publicKey.export({ type: "spki", format: "pem" }).toString(),
+        publicKey: rsaPublicKey.export({ type: "spki", format: "pem" }).toString(),
       },
     })
     const playerTicket = playerInit.json() as {
@@ -7494,7 +7575,11 @@ describe("Digital Kiosk API v2", () => {
     const lookup = await app.inject({
       method: "POST",
       url: "/api/player/pair/lookup",
-      headers: { authorization: `Bearer ${accessToken}` },
+      headers: mobileSignedHeaders(
+        "POST",
+        "/api/player/pair/lookup",
+        { pin: playerTicket.pin },
+      ),
       payload: { pin: playerTicket.pin },
     })
     expect(lookup.statusCode).toBe(200)
@@ -7505,7 +7590,11 @@ describe("Digital Kiosk API v2", () => {
     const missingPair = await app.inject({
       method: "POST",
       url: "/api/player/pair/lookup",
-      headers: { authorization: `Bearer ${accessToken}` },
+      headers: mobileSignedHeaders(
+        "POST",
+        "/api/player/pair/lookup",
+        { pin: wrongPin },
+      ),
       payload: { pin: wrongPin },
     })
     expect(missingPair.statusCode).toBe(404)
@@ -7513,22 +7602,31 @@ describe("Digital Kiosk API v2", () => {
       "PIN invalide ou expiré, ou demande de pairing déjà traitée.",
     )
 
-    const oldAccessToken = accessToken
+    const oldCredentialId = credentialId
     const rotation = await app.inject({
       method: "POST",
       url: "/api/mobile/connect/rotate",
-      headers: { authorization: `Bearer ${accessToken}` },
+      headers: mobileSignedHeaders(
+        "POST",
+        "/api/mobile/connect/rotate",
+      ),
     })
     expect(rotation.statusCode).toBe(200)
-    accessToken = (rotation.json().accessToken as string)
-    expect(accessToken).not.toBe(oldAccessToken)
+    credentialId = rotation.json().credentialId as string
+    expect(credentialId).not.toBe(oldCredentialId)
     expect(await app.db.getRepository(ApiCredential).findOneBy({
         id: originalCredentialId,
       })).toBeNull()
     const staleMobileAccess = await app.inject({
       method: "GET",
       url: "/api/rooms",
-      headers: { authorization: `Bearer ${oldAccessToken}` },
+      headers: mobileSignatureHeaders(
+        signingKey.privateKey,
+        oldCredentialId,
+        "GET",
+        "/api/rooms",
+        Buffer.alloc(0),
+      ),
     })
     expect(staleMobileAccess.statusCode).toBe(401)
     const rotatedSessions = await app.inject({
@@ -7544,7 +7642,10 @@ describe("Digital Kiosk API v2", () => {
     const webSession = await app.inject({
       method: "GET",
       url: "/api/mobile/connect/web-session",
-      headers: { authorization: `Bearer ${accessToken}` },
+      headers: mobileSignedHeaders(
+        "GET",
+        "/api/mobile/connect/web-session",
+      ),
     })
     expect(webSession.statusCode).toBe(410)
     expect(webSession.json().error.code).toBe("MOBILE_WEB_SESSION_DISABLED")

@@ -37,8 +37,9 @@ return more specific codes.
 - **Panel session:** HttpOnly `dk_session` cookie obtained by login or the
   OIDC callback. Mutations require `X-CSRF-Token`; browsers must use
   `credentials: "include"`.
-- **Mobile credential:** `Authorization: Bearer [accessToken]`. Permissions
-  are restricted to the credential scopes.
+- **Mobile credential:** a local Ed25519 key in the Manager with signed
+  `X-DK-Mobile-*` proof headers. Mobile Bearer credentials are not accepted.
+  Permissions are restricted to the approved credential scopes.
 - **Player:** `Authorization: Device [deviceToken]`. This identity allows only
   Player routes and media referenced by the authenticated screen.
 - **Desktop supervision:** `Authorization: DesktopMonitor [token]` on the
@@ -253,17 +254,17 @@ Status polling sends `X-Mobile-Poll-Token`.
 
 | Method and route | Request/access | Success |
 | --- | --- | --- |
-| `GET /api/mobile/connect/auth` | Public | `{"version":2,"authorization":"Bearer","flow":"poll-and-exchange","tokenReturnedOnce":true}` |
-| `POST /api/mobile/connect/init` | Public; device id/name/platform/client version | `201 {"requestId":"[UUID]","pollToken":"[secret]","expiresAt":"…"}` |
-| `GET /api/mobile/connect/status?requestId=[UUID]` | Poll token header | Pending or approved state and exchange token |
+| `GET /api/mobile/connect/auth` | Public | `{"version":2,"authorization":"Ed25519-Signature","flow":"poll-and-exchange","tokenReturnedOnce":true}` |
+| `POST /api/mobile/connect/init` | Ed25519 proof; device id/name/platform/client version/public key | `201 {"requestId":"[UUID]","expiresAt":"…"}` |
+| `GET /api/mobile/connect/status?requestId=[UUID]` | Ed25519 proof | Pending or approved state |
 | `GET /api/mobile/connect/requests` | `security:write` | `{"records":[…]}` |
 | `POST /api/mobile/connect/approve` | `security:write` + CSRF; approved boolean | Approved/refused state |
-| `POST /api/mobile/connect/exchange` | Public; request id, poll token, exchange token | `201` access token and account/instance scope; secret returned once |
-| `POST /api/mobile/connect/rotate` | Current Bearer mobile credential | New access token, invalidates old |
+| `POST /api/mobile/connect/exchange` | Ed25519 proof; request id | `201` signature credential and account/instance scope |
+| `POST /api/mobile/connect/rotate` | Current Ed25519 mobile credential | New credential ID, invalidates old |
 | `GET /api/mobile/connect/sessions` | Panel session | `{"records":[{"id":"…","deviceId":"…","name":"…","platform":"…","expiresAt":"…"}]}` |
 | `DELETE /api/mobile/connect/sessions/:id` | Panel session + CSRF | Revokes mobile credential/session |
-| `GET /api/mobile/connect/web-session` | Mobile Bearer token | Sets `dk_mobile_session` and redirects `/` |
-| `POST /api/mobile/connect/revoke` | Mobile Bearer token | Revokes credential |
+| `GET /api/mobile/connect/web-session` | Any request | HTTP 410 `MOBILE_WEB_SESSION_DISABLED`; no browser session |
+| `POST /api/mobile/connect/revoke` | Ed25519 mobile credential | Revokes credential |
 | `GET /mobile/connect/approve` | Public | Redirect to `/mobile/connect/enroll?requestId=…` |
 | `GET /mobile/connect/legacy-approve` | Compatibility redirect/page | No credential |
 | `POST /mobile/connect/authorize` | Admin session `security:write` + CSRF | Approved/refused state |

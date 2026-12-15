@@ -45,8 +45,9 @@ section montrent les erreurs métier spécifiques vérifiées dans son handler.
   d'une session doit aussi envoyer `X-CSRF-Token` reçu de `/api/auth/login`,
   `/api/auth/csrf` ou l'activation d'instance. Les appels navigateur doivent
   conserver les cookies (`credentials: "include"`).
-* **Credential mobile** : token d’accès dans l’en-tête HTTP `Authorization`; le type de schéma est `B&#101;arer`. Les permissions sont limitées aux scopes du credential. Le token complet
-  n’est remis qu’une fois par `/api/mobile/connect/exchange`.
+* **Credential mobile** : clé Ed25519 locale dans le Gestionnaire et preuves
+  signées dans `X-DK-Mobile-*`; aucun token Bearer mobile n’est accepté. Les
+  permissions sont limitées aux scopes du credential approuvé.
 * **Player** : `Authorization: Device <deviceToken>`. Cette identité n'autorise
   que les routes Player et les médias nécessaires à son écran.
 * **Supervision Electron** : `Authorization: DesktopMonitor <token>` sur les
@@ -304,17 +305,17 @@ Le parcours mobile est un flux de demande, approbation par admin, puis échange
 
 | Méthode et route | Requête / accès | Succès |
 | --- | --- | --- |
-| `GET /api/mobile/connect/auth` | Public, aucune | `{"version":2,"authorization":"Bearer","flow":"poll-and-exchange","tokenReturnedOnce":true}`. |
-| `POST /api/mobile/connect/init` | Public; `{"deviceId":"<16+ caractères>","deviceName":"Gestionnaire mobile","platform":"ios","clientVersion":"2.0.0"}` | HTTP 201 `{"requestId":"<UUID>","pollToken":"<secret>","expiresAt":"…"}`. |
-| `GET /api/mobile/connect/status?requestId=<UUID>` | Public + `X-Mobile-Poll-Token: <pollToken>` | `{"requestId":"…","state":"pending"}`; quand approuvé `state:"approved"` et `exchangeToken`. |
+| `GET /api/mobile/connect/auth` | Public, aucune | `{"version":2,"authorization":"Ed25519-Signature","flow":"poll-and-exchange","tokenReturnedOnce":true}`. |
+| `POST /api/mobile/connect/init` | Preuve Ed25519; `{"deviceId":"<16+ caractères>","deviceName":"Gestionnaire mobile","platform":"ios","publicKey":"<clé Ed25519>","clientVersion":"2.0.0"}` | HTTP 201 `{"requestId":"<UUID>","expiresAt":"…"}`. |
+| `GET /api/mobile/connect/status?requestId=<UUID>` | Preuve Ed25519 | `{"requestId":"…","state":"pending"}`; quand approuvé `state:"approved"`. |
 | `GET /api/mobile/connect/requests` | `security:write` | `{"records":[…]}` demandes à traiter. |
 | `POST /api/mobile/connect/approve` | `security:write` + CSRF; `{"requestId":"<UUID>","approved":true}` | `{"requestId":"…","state":"approved"}`; refus donne `state:"refused"`. |
-| `POST /api/mobile/connect/exchange` | Public; `{"requestId":"<UUID>","pollToken":"<poll-token>","exchangeToken":"<exchange-token>"}` | HTTP 201 `{"accessToken":"<secret>","tokenType":"Bearer","scopes":[…],"expiresAt":"…","accountName":"…","instanceId":"…","instanceName":"…"}`. Le secret n'est remis qu'une fois. |
-| `POST /api/mobile/connect/rotate` | Bearer mobile courant | Aucune charge utile; renvoie `{"accessToken":"<nouveau-secret>","expiresAt":"…","tokenType":"Bearer"}` et invalide l'ancien. |
+| `POST /api/mobile/connect/exchange` | Preuve Ed25519; `{"requestId":"<UUID>"}` | HTTP 201 `{"credentialId":"…","tokenType":"Signature","scopes":[…],"expiresAt":"…","accountName":"…","instanceId":"…","instanceName":"…"}`. |
+| `POST /api/mobile/connect/rotate` | Credential Ed25519 courante | Aucune charge utile; renvoie `{"credentialId":"…","expiresAt":"…","tokenType":"Signature"}` et invalide l'ancien. |
 | `GET /api/mobile/connect/sessions` | Session panneau | `{"records":[{"id":"…","deviceId":"…","name":"…","platform":"…","expiresAt":"…"}]}`. |
 | `DELETE /api/mobile/connect/sessions/:id` | Session panneau + CSRF | `{"ok":true}`; credential et session mobile révoqués. |
-| `GET /api/mobile/connect/web-session` | Token mobile dans `Authorization` | Établit le cookie `dk_mobile_session` puis redirige vers `/`. |
-| `POST /api/mobile/connect/revoke` | Token mobile dans `Authorization` | Aucune charge utile; `{"ok":true}` et credential révoqué. |
+| `GET /api/mobile/connect/web-session` | Toute requête | HTTP 410 `MOBILE_WEB_SESSION_DISABLED`; aucune session navigateur n'est créée. |
+| `POST /api/mobile/connect/revoke` | Credential Ed25519 mobile | Aucune charge utile; `{"ok":true}` et credential révoqué. |
 | `GET /mobile/connect/approve` | Public | Redirige vers `/mobile/connect/enroll?requestId=…`. |
 | `GET /mobile/connect/legacy-approve` | Compatibilité du parcours mobile | Redirection/page de transition; ne retourne pas de credential. |
 | `POST /mobile/connect/authorize` | Session admin + `security:write` + CSRF, même origine | `{"requestId":"…","state":"approved"}` ou `state:"refused"`. |

@@ -265,6 +265,17 @@ async function mobileCredentialContext(
         (scope): scope is string => typeof scope === "string",
       )
     : credential.scopes
+  const maximumLifetimeMs = 24 * 60 * 60 * 1000
+  const cappedExpiresAt = new Date(Date.now() + maximumLifetimeMs)
+  if (
+    !credential.expiresAt ||
+    credential.expiresAt.getTime() > cappedExpiresAt.getTime()
+  ) {
+    credential.expiresAt = cappedExpiresAt
+    await app.db
+      .getRepository(ApiCredential)
+      .save(credential)
+  }
   const scopes = approvedScopes.filter(
     (scope) => effective.has("*") || effective.has(scope),
   )
@@ -401,46 +412,6 @@ export async function installAuthentication(app: FastifyInstance) {
           if (now.getTime() - session.lastSeenAt.getTime() > 60_000) {
             session.lastSeenAt = now
             await sessions.save(session)
-          }
-        }
-      }
-    }
-
-    const rawMobileSession = request.cookies.dk_mobile_session
-    if (rawMobileSession) {
-      const idHash = hashOpaque(rawMobileSession, app.config.sessionSecret)
-      const sessions = app.db.getRepository(Session)
-      const mobileSession = await sessions.findOneBy({ idHash })
-      if (
-        mobileSession &&
-        mobileSession.username.startsWith("mobile-manager:") &&
-        mobileSession.expiresAt.getTime() > Date.now()
-      ) {
-        const credential = await app.db.getRepository(ApiCredential).findOneBy({
-          id: mobileSession.username.slice("mobile-manager:".length),
-        })
-        if (
-          credential &&
-          !credential.revokedAt &&
-          (!credential.expiresAt || credential.expiresAt.getTime() > Date.now())
-        ) {
-          if (credential.ownerType === "mobile-manager") {
-            const context = await mobileCredentialContext(app, credential)
-            if (context) request.apiKeyAuth = context
-          } else {
-            request.apiKeyAuth = {
-              credentialId: credential.id,
-              ownerType: credential.ownerType,
-              ownerId: credential.ownerId,
-              scopes: credential.scopes,
-              instanceId: credential.instanceId ?? null,
-            }
-          }
-          credential.lastUsedAt = new Date()
-          await app.db.getRepository(ApiCredential).save(credential)
-          if (Date.now() - mobileSession.lastSeenAt.getTime() > 60_000) {
-            mobileSession.lastSeenAt = new Date()
-            await sessions.save(mobileSession)
           }
         }
       }
